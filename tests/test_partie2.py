@@ -189,6 +189,20 @@ class VlmTests(unittest.TestCase):
         with self.assertRaises(vlm.AnalyseError):
             vlm.analyser_photo(client, b"png")
 
+    def test_large_figures_are_downscaled_before_vlm(self):
+        import io
+        from PIL import Image
+
+        def png(taille):
+            sortie = io.BytesIO()
+            Image.new("RGB", taille, "white").save(sortie, format="PNG")
+            return sortie.getvalue()
+
+        petite = png((300, 200))
+        self.assertIs(vlm.reduire(petite), petite)
+        with Image.open(io.BytesIO(vlm.reduire(png((2000, 1000))))) as img:
+            self.assertEqual(img.size, (768, 384))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -54,7 +54,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--batch", type=int, default=16)
-    parser.add_argument("--max-length", type=int, default=384)
+    parser.add_argument("--max-length", type=int, default=256)  # passages tronqués : entraînement 2 fois plus court
     args = parser.parse_args()
 
     os.environ["MLFLOW_TRACKING_URI"] = MLRUNS.as_uri()

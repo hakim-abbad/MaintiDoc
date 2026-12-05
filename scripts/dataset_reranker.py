@@ -5,7 +5,7 @@
    dans deux jeux. Sinon le modèle serait évalué sur des passages qu'il a vus à
    l'entraînement et le score serait trop optimiste (fuite de données).
 2. Échantillon de fragments (texte et tableaux assez longs) réparti entre les documents.
-3. Pour chaque fragment, qwen3.5:4b écrit des questions en français auxquelles il répond.
+3. Pour chaque fragment, un LLM local (qwen2.5:3b par défaut) écrit des questions en français auxquelles il répond.
 4. Négatifs difficiles : les fragments que la recherche hybride (sans reranker) classe le
    mieux pour cette question, en excluant le fragment source et ses pages voisines
    (une page voisine contient souvent la même information : ce serait un faux négatif).
@@ -27,7 +27,9 @@ from pydantic import BaseModel, Field, ValidationError
 from index_qdrant import COLLECTION, OLLAMA, ROOT, client_qdrant, rechercher, texte_reranker
 
 SORTIE = ROOT / "entrainement"
-GENERATEUR = "qwen3.5:4b"
+# qwen2.5:3b (1,9 Go) tient entièrement dans les 4 Go de VRAM : environ 4 fois plus rapide
+# que qwen3.5:4b, à moitié déchargé sur le CPU. --generateur permet de changer.
+GENERATEUR = "qwen2.5:3b"
 LONGUEUR_MIN = 250   # un fragment trop court (titre, pied de page) ne permet pas de vraie question
 
 
@@ -90,9 +92,9 @@ def negatifs_difficiles(candidats, positif, n):
     return retenus
 
 
-def generer(http, fragment, n):
+def generer(http, fragment, n, modele=GENERATEUR):
     reponse = http.post(f"{OLLAMA}/api/chat", json=dict(
-        model=GENERATEUR, stream=False, think=False, format=Questions.model_json_schema(),
+        model=modele, stream=False, format=Questions.model_json_schema(),
         options=dict(temperature=0.7, num_ctx=4096, num_predict=400, seed=0),
         messages=[dict(role="system", content=CONSIGNE.format(
                       n=n, fabricant=fragment["fabricant"], modele=fragment["modele"].replace("_", " "))),
@@ -121,6 +123,7 @@ def main():
     parser.add_argument("--fragments", type=int, default=330, help="nombre de fragments sources")
     parser.add_argument("--questions", type=int, default=2, help="questions par fragment")
     parser.add_argument("--negatifs", type=int, default=2, help="négatifs difficiles par question")
+    parser.add_argument("--generateur", default=GENERATEUR, help="modèle Ollama qui écrit les questions")
     args = parser.parse_args()
     SORTIE.mkdir(exist_ok=True)
     rng = random.Random(0)
@@ -145,17 +148,17 @@ def main():
             cache[item["id"]] = item["questions"]
     lignes = []
     with httpx.Client(timeout=600, trust_env=False) as http:
-        # Phase 1 : toutes les questions (un seul modèle chargé dans Ollama : qwen3.5).
+        # Phase 1 : toutes les questions (un seul modèle génératif chargé dans Ollama).
         for i, frag in enumerate(choisis, 1):
             if frag["id"] in cache:
                 continue
             try:
-                cache[frag["id"]] = generer(http, frag, args.questions)
+                cache[frag["id"]] = generer(http, frag, args.questions, args.generateur)
             except (ValueError, httpx.HTTPError) as exc:
                 print(f"  fragment ignoré ({exc})")
                 continue
             with cache_path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(dict(id=frag["id"], questions=cache[frag["id"]]), ensure_ascii=False) + "\n")
+                f.write(json.dumps(dict(id=frag["id"], questions=cache[frag["id"]], generateur=args.generateur), ensure_ascii=False) + "\n")
             if i % 20 == 0:
                 print(f"questions : {i}/{len(choisis)} fragments", flush=True)
         # Phase 2 : négatifs difficiles (bge-m3 + BM25 + RRF, sans reranker ni CLIP).
