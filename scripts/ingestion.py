@@ -15,6 +15,7 @@ la réponse, exigence centrale du cahier des charges (réponses vérifiables).
 """
 import csv
 import hashlib
+import json
 import logging
 import re
 import uuid
@@ -32,7 +33,9 @@ TAILLE = 800          # caractères par fragment : ~150-200 mots, assez pour une
 CHEVAUCHEMENT = 120   # répété d'un fragment au suivant pour ne pas couper une idée en deux
 MIN_CARACTERES_PAGE = 50  # en dessous, la page est probablement scannée : on tente l'OCR
 MIN_COTE_FIGURE = 120     # en points PDF (~4 cm) : ignore logos, pictogrammes, puces
-ROLES_PAR_DEFAUT = ["technicien"]  # liste et non chaîne : on pourra restreindre plus tard
+ROLES_PAR_DEFAUT = ["technicien"]
+# À incrémenter quand les règles d'extraction changent : le cache est alors ignoré.
+VERSION_EXTRACTION = 1  # liste et non chaîne : on pourra restreindre plus tard
 
 # Identifiants stables : un même fragment garde le même id à chaque indexation,
 # ce qui rend l'indexation idempotente (on remplace au lieu de dupliquer).
@@ -213,14 +216,32 @@ def extraire_page(page, base, repetees, dossier_figures):
     return fragments
 
 
-def extraire_document(chemin, meta_doc):
-    fragments = []
+def extraire_document(chemin, meta_doc, cache=True):
+    """Fragments d'un PDF, avec cache disque.
+
+    L'extraction (surtout find_tables) prend 20 minutes pour le corpus ; le résultat
+    est mis en cache à côté des figures, indexé par l'empreinte du PDF et la version
+    des règles d'extraction. Réindexer (nouveau modèle, nouveau vecteur) devient rapide.
+    """
     dossier_figures = EXTRAITS / meta_doc["doc_id"]
+    fichier_cache = dossier_figures / "fragments.json"
+    cle = dict(sha256=empreinte(chemin), version=VERSION_EXTRACTION)
+    if cache and fichier_cache.exists():
+        contenu = json.loads(fichier_cache.read_text(encoding="utf-8"))
+        if contenu.get("cle") == cle:
+            # Les métadonnées métier viennent de sources.csv : on les réapplique pour
+            # qu'une correction du CSV (fabricant, accès...) soit prise en compte.
+            return [Fragment(f["texte"], dict(f["metadata"], **meta_doc)) for f in contenu["fragments"]]
+    fragments = []
     with pymupdf.open(chemin) as doc:
         repetees = images_repetees(doc)
         for page in doc:
             base = dict(meta_doc, page=page.number + 1)
             fragments.extend(extraire_page(page, base, repetees, dossier_figures))
+    if cache:
+        dossier_figures.mkdir(parents=True, exist_ok=True)
+        fichier_cache.write_text(json.dumps(dict(cle=cle, fragments=[
+            dict(texte=f.texte, metadata=f.metadata) for f in fragments]), ensure_ascii=False), encoding="utf-8")
     return fragments
 
 
