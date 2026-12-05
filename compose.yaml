@@ -1,4 +1,5 @@
 services:
+  # Partie I : PostgreSQL + pgvector (indexation de l'article, scripts existants).
   postgres:
     image: pgvector/pgvector:pg17
     environment:
@@ -8,5 +9,19 @@ services:
       - "127.0.0.1:55432:5432"
     volumes:
       - donnees:/var/lib/postgresql/data
+
+  # Semaine 1 (architecture cible) : Qdrant stocke, pour chaque fragment du corpus,
+  # un vecteur dense (bge-m3) et un vecteur creux BM25, et sait les fusionner en RRF.
+  # Version épinglée pour que tout le monde obtienne le même comportement.
+  # Ports liés à 127.0.0.1 : la base n'est pas exposée au réseau local.
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    ports:
+      - "127.0.0.1:6333:6333"  # API REST (et tableau de bord : http://127.0.0.1:6333/dashboard)
+      - "127.0.0.1:6334:6334"  # API gRPC
+    volumes:
+      - qdrant:/qdrant/storage
+
 volumes:
   donnees:
+  qdrant:
