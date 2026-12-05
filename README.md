@@ -87,3 +87,35 @@ Les tests de régression couvrent le routage des tableaux, les réponses mal for
 - [x] Agent LangChain. Sélection des outils texte, tableau et figure vérifiée sur l'article, avec une relance comparative et une question hors sujet.
 
 La suite du projet prévoit le fine-tuning, l'orchestration avec MCP, puis les clients Web et Telegram ou Discord, la sécurité et le déploiement.
+
+## Semaine 1 : corpus de manuels, Qdrant et API
+
+Le corpus compte 34 manuels publics (18 pompes centrifuges, 16 compresseurs d'air, 1 464 pages, français et anglais). Les PDF ne sont pas versionnés : `data/corpus/sources.csv` donne pour chacun l'URL, le fabricant, le modèle, la langue et la date de téléchargement.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+ollama pull bge-m3
+ollama pull qwen3.5:4b
+.\.venv\Scripts\python.exe scripts\telecharger_corpus.py
+docker compose -p maintidoc_devoir up -d --wait
+.\.venv\Scripts\python.exe scripts\index_qdrant.py --indexer
+~~~
+
+`compose.yaml` démarre PostgreSQL (partie I) et Qdrant 1.20.3 sur `127.0.0.1:6333` (tableau de bord : http://127.0.0.1:6333/dashboard).
+
+- `scripts/ingestion.py` lit chaque manuel avec PyMuPDF : texte par page, tableaux (`find_tables`, convertis en Markdown), figures (PNG dans `extraits/corpus/`). Les fragments font environ 800 caractères avec 120 de chevauchement et gardent leurs métadonnées : document, famille, fabricant, modèle, langue, page, type, version et rôles autorisés. Une page presque vide passe par l'OCR si Tesseract est installé ; sinon elle est ignorée et un avertissement est journalisé (aucun manuel du corpus n'est scanné).
+- `scripts/index_qdrant.py` crée la collection `maintidoc` : un vecteur dense bge-m3 (1 024 dimensions, via Ollama) et un vecteur creux BM25 (fastembed) par fragment. La recherche lance les deux et fusionne les classements par RRF dans Qdrant. Le filtre de rôle et de famille est appliqué par Qdrant, jamais par le prompt. L'indexation est idempotente (identifiants déterministes).
+- `scripts/api.py` expose `GET /sante` et `POST /question`.
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts\index_qdrant.py --question "Comment purger le réservoir ?" --famille compresseurs
+.\.venv\Scripts\python.exe -m uvicorn api:app --app-dir scripts --host 127.0.0.1 --port 8000
+~~~
+
+Documentation interactive de l'API : http://127.0.0.1:8000/docs. Exemple de requête :
+
+~~~powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/question -ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes('{"question": "Que faire si la pompe ne débite pas ?", "famille": "pompes"}'))
+~~~
+
+Sur la RTX 3050 (4 Go), l'indexation complète prend 30 minutes pour 5 398 fragments (4 058 de texte, 1 029 de tableaux, 311 figures). Les réponses aux six questions de test sont dans `resultats/semaine1_questions.md`.
