@@ -13,3 +13,8 @@ __pycache__/
 /.modeles/
 /extraits/
 /.taste-skill/
+
+# Corpus : seuls sources.csv et le script de téléchargement sont versionnés.
+# Les PDF des fabricants restent hors Git (taille, droits d'auteur) ;
+# scripts/telecharger_corpus.py les récupère à partir de sources.csv.
+data/corpus/**/*.pdf
