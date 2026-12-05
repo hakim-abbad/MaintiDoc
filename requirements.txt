@@ -10,3 +10,12 @@ fastapi==0.165.1
 uvicorn[standard]==0.54.0
 pydantic==2.14.4
 httpx==0.29.0
+# Partie 2 : CLIP, reranker (fine-tuning GPU), MLflow, envoi de photos à l'API
+# torch CUDA : pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0
+sentence-transformers[train]==6.3.0
+transformers==5.26.0
+datasets==5.2.0
+accelerate==1.16.0
+mlflow==3.18.0
+python-multipart==0.0.34

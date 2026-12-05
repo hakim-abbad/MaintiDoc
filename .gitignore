@@ -18,3 +18,8 @@ __pycache__/
 # Les PDF des fabricants restent hors Git (taille, droits d'auteur) ;
 # scripts/telecharger_corpus.py les récupère à partir de sources.csv.
 data/corpus/**/*.pdf
+
+# Partie 2 : suivi MLflow local et cache de génération des questions.
+# Les jeux train/val/test.jsonl et les tableaux de resultats/ restent versionnés.
+/mlruns/
+/entrainement/questions_cache.jsonl
