@@ -74,7 +74,7 @@ class RegressionTests(unittest.TestCase):
             histories.append(list(history))
             return "Réponse"
         with patch.object(question, "repondre_document", side_effect=answer), patch.object(indexer, "connexion"):
-            app = AppTest.from_file(str(ROOT / "scripts/app.py")).run()
+            app = AppTest.from_file(str(ROOT / "scripts/app_partie1.py")).run()
             for q in ("Première question", "Et pour le modèle de base ?"):
                 app.text_area[0].set_value(q)
                 app.button[0].click().run()

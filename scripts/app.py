@@ -1,120 +1,112 @@
-﻿"""Lancer avec python -m streamlit run scripts/app.py."""
-import hashlib
-import logging
-from pathlib import Path
-from tempfile import TemporaryDirectory
+"""Interface Streamlit de MaintiDoc : client de l'API FastAPI.
+
+Lancer d'abord l'API (voir scripts/api.py), puis :
+    .\\.venv\\Scripts\\python.exe -m streamlit run scripts/app.py
+
+Pourquoi passer par l'API au lieu d'appeler directement Qdrant et Ollama ?
+Les droits (rôle), la recherche et la génération sont appliqués à un seul endroit,
+côté serveur : l'interface ne fait qu'afficher. Le futur bot Telegram/Discord
+réutilisera exactement les mêmes routes.
+"""
+import os
 
 import httpx
-import psycopg
-import pymupdf
 import streamlit as st
 
-from indexer import ROOT, connexion, index
-from question import GenerationError, repondre_document
-
-EXEMPLE = ROOT / "data" / "1706.03762v7.pdf"
+API = os.getenv("MAINTIDOC_API", "http://127.0.0.1:8000")
+BADGES = {"haute": "🟢 confiance haute", "moyenne": "🟠 confiance moyenne", "faible": "🔴 confiance faible"}
 
 
-def deja_indexe(digest):
-    with connexion() as conn:
-        if not conn.execute("SELECT to_regclass('maintidoc_fragments')").fetchone()[0]:
-            return False
-        return conn.execute(
-            "SELECT 1 FROM maintidoc_fragments WHERE document_sha256=%s LIMIT 1",
-            (digest,),
-        ).fetchone() is not None
+def appeler(route, **kwargs):
+    with httpx.Client(base_url=API, timeout=600, trust_env=False) as client:
+        reponse = client.post(route, **kwargs)
+    if reponse.status_code >= 400:
+        detail = reponse.json().get("detail", reponse.text) if reponse.headers.get(
+            "content-type", "").startswith("application/json") else reponse.text
+        raise RuntimeError(f"{reponse.status_code} : {detail}")
+    return reponse.json()
 
 
-def apercu(data):
-    with pymupdf.open(stream=data) as doc:
-        if not doc.is_pdf or doc.needs_pass or not len(doc):
-            raise ValueError
-        page = doc[0]
-        scale = 600 / max(page.rect.width, page.rect.height)
-        preview = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale)).tobytes("png")
-        return len(doc), preview
+def afficher_reponse(resultat):
+    if resultat["besoin_clarification"]:
+        st.warning("Précision nécessaire : " + resultat["question_clarification"])
+    else:
+        st.caption(BADGES[resultat["confiance"]])
+        st.markdown(resultat["reponse"])
+    analyse = resultat.get("analyse_photo")
+    if analyse:
+        with st.expander("Ce que le modèle vision voit sur la photo"):
+            st.write(analyse["description"])
+            if analyse.get("equipement"):
+                st.write("Équipement : " + analyse["equipement"])
+            for voyant in analyse.get("voyants", []):
+                st.write(f"Voyant {voyant['couleur']} : {voyant['etat']} {voyant.get('libelle', '')}")
+            if analyse.get("textes_lus"):
+                st.write("Inscriptions lues : " + " · ".join(analyse["textes_lus"]))
+    if resultat["sources"]:
+        st.subheader("Sources")
+        for s in resultat["sources"]:
+            with st.expander(f"{s['fichier']} — page {s['page']} ({s['type']})"):
+                if s.get("image"):
+                    st.image(f"{API}/{s['image']}")
+                st.text(s["extrait"])
 
 
-st.set_page_config(page_title="MaintiDoc | Lecture documentaire", page_icon=":material/menu_book:", layout="wide")
-st.html("""
-<style>
-/* Hallmark v2 | shape: app screen | theme: Cobalt | signature: original PDF page */
-/* Critique: one reading surface, original page facing the question. */
-:root { --rule:#ccd4e2; --focus:#234bc0; --paper:#fff; --panel:#e9edf4; }
-html,body {overflow-x:clip}
-.stMainBlockContainer {max-width:72rem;padding-top:2.5rem}
-h1,h2,h3 {overflow-wrap:break-word;min-width:0}
-[data-testid="stImage"] {background:var(--panel);padding:1rem;border:1px solid var(--rule)}
-[data-testid="stImage"] img {max-height:22rem;object-fit:contain;background:var(--paper)}
-:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
-@media(max-width:640px){.stMainBlockContainer{padding:1.5rem 1rem}[data-testid="stImage"] img{max-height:10rem}}
-</style>
-""")
+st.set_page_config(page_title="MaintiDoc", page_icon=":material/build:", layout="wide")
 st.title("MaintiDoc")
-st.write("Interrogez votre document et retrouvez la page citée.")
-st.divider()
-left, right = st.columns([1, 1.4], gap="large")
-with left:
-    st.subheader("Document")
-    upload = st.file_uploader("Charger un PDF", type=["pdf"], max_upload_size=20)
-    name = upload.name if upload else EXEMPLE.name
-    identity = upload.file_id if upload else "exemple"
-    if st.session_state.get("document") != identity:
-        st.session_state.pop("resultat", None)
-        st.session_state.historique = []
-        data = upload.getvalue() if upload else EXEMPLE.read_bytes()
-        try:
-            pages, preview = apercu(data)
-        except (RuntimeError, ValueError, pymupdf.FileDataError):
-            st.error("Impossible de lire ce PDF. Choisissez un fichier valide et sans mot de passe.")
-            st.stop()
-        st.session_state.update(document=identity, pages=pages, preview=preview,
-                                digest=hashlib.sha256(data).hexdigest())
-    pages = st.session_state.pages
-    st.text(f"{name}  ·  {pages} page{'s' if pages > 1 else ''}")
-    st.image(st.session_state.preview, alt="Première page du PDF sélectionné", width="stretch")
+st.write("Questions sur les manuels de pompes et de compresseurs, avec photo de terrain si besoin.")
 
-with right:
-    st.subheader("Question au document")
-    with st.form(f"form-{identity}"):
-        question = st.text_area("Votre question", placeholder="Quelle information cherchez-vous ?", max_chars=1500)
+with st.sidebar:
+    famille = st.selectbox("Famille d'équipement", ["toutes", "pompes", "compresseurs"])
+    role = st.selectbox("Rôle", ["technicien", "responsable"])
+    try:
+        etat = httpx.get(f"{API}/sante", timeout=5, trust_env=False).json()
+        st.success(f"API joignable : {etat['qdrant']} fragments indexés") if etat["ok"] else st.error(str(etat))
+    except httpx.HTTPError:
+        st.error(f"API injoignable sur {API}. Lancez uvicorn (voir README).")
+famille = None if famille == "toutes" else famille
+
+onglet_question, onglet_figures = st.tabs(["Question", "Recherche de figures"])
+
+with onglet_question:
+    with st.form("question"):
+        question = st.text_area("Votre question", max_chars=1500,
+                                placeholder="Ex. : Comment purger le réservoir d'un compresseur à piston ?")
+        photo = st.file_uploader("Photo de terrain (facultative)", type=["png", "jpg", "jpeg", "webp"])
         envoyer = st.form_submit_button("Rechercher la réponse", type="primary")
     if envoyer:
-        st.session_state.pop("resultat", None)
-        if not question.strip():
+        if len(question.strip()) < 3:
             st.warning("Saisissez une question.")
         else:
             try:
-                digest = st.session_state.digest
-                if not deja_indexe(digest):
-                    with st.spinner("Indexation du PDF…"), TemporaryDirectory() as directory:
-                        path = EXEMPLE
-                        if upload:
-                            path = Path(directory) / "document.pdf"
-                            path.write_bytes(upload.getbuffer())
-                        index(path)
-                with st.spinner("Recherche des passages et rédaction…"):
-                    trace = []
-                    historique = st.session_state.get("historique", [])
-                    answer = repondre_document(question, digest, name, historique, trace)
-                st.session_state.historique = (historique + [(question, answer)])[-2:]
-                st.session_state.outils = trace
-                st.session_state.resultat = (question, answer)
-            except (psycopg.Error, httpx.HTTPError, OSError):
-                logging.exception("Service local inaccessible")
-                st.error("Vérifiez PostgreSQL, le fichier .env et Ollama, puis réessayez.")
-            except GenerationError as exc:
-                st.error(str(exc))
-            except (ValueError, RuntimeError, KeyError):
-                logging.exception("Traitement du document impossible")
-                st.error("La lecture du contenu ou la génération a échoué. Vérifiez que le PDF contient du texte et réessayez.")
+                with st.spinner("Analyse de la photo, recherche et rédaction…" if photo else "Recherche et rédaction…"):
+                    if photo:
+                        donnees = {"question": question, "role": role, **({"famille": famille} if famille else {})}
+                        resultat = appeler("/question/photo", data=donnees,
+                                           files={"photo": (photo.name, photo.getvalue(), photo.type)})
+                    else:
+                        resultat = appeler("/question", json=dict(question=question, famille=famille, role=role))
+                st.session_state.resultat = resultat
+            except (RuntimeError, httpx.HTTPError) as exc:
+                st.error(f"Échec de la requête : {exc}")
     if "resultat" in st.session_state:
-        asked, answer = st.session_state.resultat
-        st.caption("Outils consultés : " + ", ".join(st.session_state.get("outils", [])))
-        st.subheader("Réponse")
-        st.text(asked)
-        body, _, sources = answer.partition("\n\nSources\n")
-        st.text(body)
-        if sources:
-            st.subheader("Sources")
-            st.text(sources)
+        afficher_reponse(st.session_state.resultat)
+
+with onglet_figures:
+    with st.form("figures"):
+        texte = st.text_input("Décrivez la figure (français ou anglais)", placeholder="vue éclatée de la garniture mécanique")
+        photo_figure = st.file_uploader("ou comparez une photo", type=["png", "jpg", "jpeg", "webp"], key="photo_figure")
+        chercher = st.form_submit_button("Chercher les figures")
+    if chercher:
+        donnees = {"role": role, **({"texte": texte} if texte.strip() else {}), **({"famille": famille} if famille else {})}
+        fichiers = {"photo": (photo_figure.name, photo_figure.getvalue(), photo_figure.type)} if photo_figure else None
+        try:
+            figures = appeler("/figures", data=donnees, files=fichiers)
+        except (RuntimeError, httpx.HTTPError) as exc:
+            st.error(f"Échec de la requête : {exc}")
+            figures = []
+        colonnes = st.columns(3)
+        for i, f in enumerate(figures):
+            with colonnes[i % 3]:
+                st.image(f"{API}/{f['image']}", caption=f"{f['fichier']} p.{f['page']}")
+                st.caption(f["description"][:200])
