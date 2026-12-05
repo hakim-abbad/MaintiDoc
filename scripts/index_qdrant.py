@@ -171,6 +171,7 @@ def main():
     parser.add_argument("-k", type=int, default=5)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # une ligne par requête HTTP noierait la progression
     if args.indexer:
         indexer()
         return
