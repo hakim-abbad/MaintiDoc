@@ -1,0 +1,4 @@
+variante,nDCG@5,MRR@10,Recall@30,questions
+sans reranker (RRF),0.3619,0.3292,0.6250,160
+reranker d'origine,0.4488,0.4126,0.6250,160
+reranker adapté,0.4209,0.3944,0.6250,160

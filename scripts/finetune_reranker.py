@@ -7,7 +7,7 @@ de 3 à 7 milliards de paramètres restent inchangés.
 
 Entrée : entrainement/train.jsonl et val.jsonl (dataset_reranker.py).
 Sortie : .modeles/reranker-maintidoc, utilisé automatiquement par index_qdrant.rechercher.
-Suivi : mlruns/ (voir les essais avec : .\\.venv\\Scripts\\mlflow.exe ui --backend-store-uri mlruns)
+Suivi : mlruns/ (voir les essais avec : .\\.venv\\Scripts\\mlflow.exe ui --backend-store-uri sqlite:///mlruns/mlflow.db)
 
     .\\.venv\\Scripts\\python.exe scripts\\finetune_reranker.py
 """
@@ -21,6 +21,9 @@ from index_qdrant import OLLAMA, RERANKER_ADAPTE, RERANKER_BASE, ROOT
 
 SORTIE = ROOT / "entrainement"
 MLRUNS = ROOT / "mlruns"
+# MLflow 3 abandonne le stockage en fichiers : base SQLite locale (un seul fichier),
+# les artefacts restent dans mlruns/.
+MLFLOW_URI = f"sqlite:///{(MLRUNS / 'mlflow.db').as_posix()}"
 
 
 def lire(nom):
@@ -57,7 +60,7 @@ def main():
     parser.add_argument("--max-length", type=int, default=256)  # passages tronqués : entraînement 2 fois plus court
     args = parser.parse_args()
 
-    os.environ["MLFLOW_TRACKING_URI"] = MLRUNS.as_uri()
+    os.environ["MLFLOW_TRACKING_URI"] = MLFLOW_URI
     os.environ["MLFLOW_EXPERIMENT_NAME"] = "maintidoc-reranker"
     import mlflow
     import torch
@@ -80,7 +83,8 @@ def main():
         samples=[dict(query=l["question"], positive=[l["positif"]], negative=l["negatifs"]) for l in val],
         at_k=10, name="val", batch_size=32, always_rerank_positives=True)
 
-    mlflow.set_tracking_uri(MLRUNS.as_uri())
+    MLRUNS.mkdir(exist_ok=True)
+    mlflow.set_tracking_uri(MLFLOW_URI)
     mlflow.set_experiment("maintidoc-reranker")
     with mlflow.start_run(run_name="finetune-mMiniLM"):
         mlflow.log_params(dict(modele_base=RERANKER_BASE, epochs=args.epochs, lr=args.lr, batch=args.batch,

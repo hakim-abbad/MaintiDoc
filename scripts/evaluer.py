@@ -22,6 +22,9 @@ from index_qdrant import RERANKER_ADAPTE, ROOT, rechercher, reordonner
 SORTIE = ROOT / "entrainement"
 RESULTATS = ROOT / "resultats"
 MLRUNS = ROOT / "mlruns"
+# MLflow 3 abandonne le stockage en fichiers : base SQLite locale (un seul fichier),
+# les artefacts restent dans mlruns/.
+MLFLOW_URI = f"sqlite:///{(MLRUNS / 'mlflow.db').as_posix()}"
 
 
 def rang(identifiants, cible):
@@ -86,7 +89,8 @@ def main():
 
     import mlflow
 
-    mlflow.set_tracking_uri(MLRUNS.as_uri())
+    MLRUNS.mkdir(exist_ok=True)
+    mlflow.set_tracking_uri(MLFLOW_URI)
     mlflow.set_experiment("maintidoc-reranker")
     for v, m in resultats.items():
         with mlflow.start_run(run_name=f"evaluation {args.split} : {v}"):
