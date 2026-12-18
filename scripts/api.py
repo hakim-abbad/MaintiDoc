@@ -8,24 +8,51 @@ Pourquoi une API ? Les clients prévus (Streamlit, bot Telegram ou Discord) doiv
 partager la même logique : une seule implémentation de la recherche, des droits
 et de la génération, que chaque client appelle en HTTP/JSON.
 """
+import base64
 import json
 import os
+import uuid
+from contextlib import asynccontextmanager
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from index_qdrant import FAMILLES, OLLAMA, ROLES, ROOT, client_qdrant, rechercher, rechercher_figures
 from vlm import AnalyseError, AnalysePhoto, analyser_photo
+import graphe  # noqa: E402
+import maintenance  # noqa: E402
 
 GENERATEUR = os.getenv("MAINTIDOC_LLM", "qwen3.5:4b")
+MCP_URL = os.getenv("MAINTIDOC_MCP_URL", "http://127.0.0.1:23000/mcp")
+GRAPHE = None          # graphe compilé (créé au démarrage de l'API)
+DEPENDANCES = None     # remplacé par des faux dans les tests
 JE_NE_SAIS_PAS = "Je ne sais pas : les manuels disponibles ne permettent pas de répondre à cette question."
 TAILLE_MAX_PHOTO = 10 * 1024 * 1024
 
-app = FastAPI(title="MaintiDoc", version="0.3.0",
-              description="Assistant documentaire multimodal pour techniciens de maintenance")
+@asynccontextmanager
+async def cycle_de_vie(application):
+    """Ouvre le checkpointer SQLite de l'agent pour toute la durée de vie de l'API.
+
+    Le checkpointer enregistre l'état du graphe après chaque étape. C'est ce qui permet
+    de mettre le graphe en pause (attente d'approbation), de rendre la réponse HTTP, puis
+    de reprendre plus tard, dans une autre requête, exactement au même endroit.
+    """
+    global GRAPHE
+    from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+    chemin = os.getenv("MAINTIDOC_CHECKPOINTS", str(ROOT / "data" / "agent_checkpoints.db"))
+    (ROOT / "data").mkdir(exist_ok=True)
+    async with AsyncSqliteSaver.from_conn_string(chemin) as checkpointer:
+        GRAPHE = graphe.construire(checkpointer)
+        yield
+    GRAPHE = None
+
+
+app = FastAPI(title="MaintiDoc", version="0.4.0", lifespan=cycle_de_vie,
+              description="Assistant documentaire multimodal et agentique pour techniciens de maintenance")
 # Les PNG des figures sont servis pour que les clients (Streamlit, bot) puissent les afficher.
 (ROOT / "extraits").mkdir(exist_ok=True)
 app.mount("/extraits", StaticFiles(directory=ROOT / "extraits"), name="extraits")
@@ -224,3 +251,124 @@ async def figures(texte: str | None = Form(None), photo: UploadFile | None = Fil
         raise HTTPException(403, str(exc)) from exc
     return [Figure(fichier=p.payload["fichier"], page=p.payload["page"], image=p.payload["image"],
                    description=p.payload.get("description") or p.payload["texte"][:300]) for p in points]
+
+
+# --- Étape 3 : agent LangGraph (documentation + historique MCP + ticket avec approbation) ---
+
+class ReponseAgent(BaseModel):
+    thread_id: str
+    statut: Literal["termine", "clarification", "refuse", "acces_refuse", "approbation_requise"]
+    reponse: str = ""
+    documentation: Reponse | None = None
+    brouillon: dict | None = None
+    tickets_ouverts: list = []
+    ticket: dict | None = None
+    alertes: list[str] = []
+    trace: list = []
+    budgets: dict = {}
+
+
+class Decision(BaseModel):
+    approuve: bool
+    approbateur: str = Field(min_length=2, max_length=80)
+    commentaire: str = Field(default="", max_length=500)
+
+
+def llm_ollama(schema, consigne, donnees):
+    """Un appel de modèle à sortie structurée (format JSON imposé par le schéma Pydantic)."""
+    reponse = httpx.post(f"{OLLAMA}/api/chat", timeout=120, trust_env=False, json=dict(
+        model=GENERATEUR, stream=False, think=False, format=schema.model_json_schema(),
+        options=dict(temperature=0, num_ctx=8192, num_predict=600),
+        messages=[dict(role="system", content=consigne), dict(role="user", content=donnees)]))
+    reponse.raise_for_status()
+    return schema.model_validate_json(reponse.json()["message"]["content"])
+
+
+def rag_agent(question, famille, role, image=None, analyse=None):
+    """La chaîne RAG de l'étape 1-2, utilisée comme un outil par l'agent."""
+    analyse_obj = AnalysePhoto.model_validate(analyse) if analyse else None
+    try:
+        return repondre(question, famille, role, image=image, analyse=analyse_obj).model_dump()
+    except HTTPException as exc:
+        if exc.status_code == 403:
+            raise PermissionError(exc.detail) from exc
+        raise
+
+
+def vlm_agent(image, question):
+    with httpx.Client(timeout=600, trust_env=False) as http:
+        return analyser_photo(http, image, question).model_dump()
+
+
+async def mcp_agent(outil, arguments):
+    """Appel d'un outil du serveur MCP (Streamable HTTP), avec le client du cours."""
+    from langchain_mcp_adapters.client import MultiServerMCPClient
+
+    client = MultiServerMCPClient({"maintenance": {"url": MCP_URL, "transport": "streamable_http"}})
+    async with client.session("maintenance") as session:
+        resultat = await session.call_tool(outil, arguments)
+    if resultat.structuredContent:
+        return resultat.structuredContent.get("result", resultat.structuredContent)
+    return json.loads(resultat.content[0].text)
+
+
+def dependances():
+    return DEPENDANCES or graphe.Dependances(llm=llm_ollama, rag=rag_agent, vlm=vlm_agent, mcp=mcp_agent,
+                                             emettre_jeton=maintenance.emettre_jeton)
+
+
+def graphe_actif():
+    global GRAPHE
+    if GRAPHE is None:  # API lancée sans cycle de vie (tests) : état gardé en mémoire
+        from langgraph.checkpoint.memory import InMemorySaver
+        GRAPHE = graphe.construire(InMemorySaver())
+    return GRAPHE
+
+
+async def executer(entree, thread_id):
+    """Lance ou reprend le graphe, puis traduit son état en réponse HTTP."""
+    config = {"configurable": {"thread_id": thread_id, "deps": dependances()}}
+    g = graphe_actif()
+    try:
+        await g.ainvoke(entree, config)
+    except (httpx.HTTPError, OSError) as exc:
+        raise HTTPException(503, f"Service indisponible ({type(exc).__name__}) : Ollama, Qdrant ou serveur MCP") from exc
+    instantane = await g.aget_state(config)
+    etat = instantane.values
+    en_pause = [i.value for t in instantane.tasks for i in t.interrupts]
+    budgets = dict(appels_modele=f"{etat.get('appels_modele', 0)}/{graphe.BUDGET_MODELE}",
+                   appels_mcp=f"{etat.get('appels_mcp', 0)}/{graphe.BUDGET_MCP}",
+                   secondes=f"{etat.get('duree', 0):.1f}/{graphe.BUDGET_SECONDES}")
+    commun = dict(thread_id=thread_id, documentation=etat.get("documentation"), alertes=etat.get("alertes", []),
+                  trace=etat.get("trace", []), budgets=budgets, tickets_ouverts=etat.get("tickets_ouverts", []))
+    if en_pause:
+        return ReponseAgent(statut="approbation_requise", brouillon=en_pause[0]["brouillon"],
+                            reponse="Brouillon de ticket prêt : approuvez-le ou refusez-le.", **commun)
+    return ReponseAgent(statut=etat.get("statut", "termine"), reponse=etat.get("reponse", ""),
+                        brouillon=etat.get("brouillon"), ticket=etat.get("ticket"), **commun)
+
+
+@app.post("/agent", response_model=ReponseAgent)
+async def agent(message: str = Form(..., min_length=3, max_length=1500), famille: Famille | None = Form(None),
+                role: Role = Form("technicien"), photo: UploadFile | None = File(None)):
+    """Demande complète : manuels, photo, historique MCP et, si demandé, brouillon de ticket.
+
+    Si un ticket est demandé, la réponse a le statut « approbation_requise » : rien n'est
+    créé avant l'appel de /agent/{thread_id}/decision par un humain.
+    """
+    image = await lire_photo(photo) if photo is not None else None
+    entree = dict(message=message, role=role, famille=famille,
+                  photo=base64.b64encode(image).decode() if image else None, trace=[], duree=0.0)
+    return await executer(entree, uuid.uuid4().hex)
+
+
+@app.post("/agent/{thread_id}/decision", response_model=ReponseAgent)
+async def decision(thread_id: str, decision: Decision = Body(...)):
+    """Décision humaine sur le brouillon : reprend le graphe là où il s'était arrêté."""
+    from langgraph.types import Command
+
+    config = {"configurable": {"thread_id": thread_id}}
+    instantane = await graphe_actif().aget_state(config)
+    if not any(t.interrupts for t in instantane.tasks):
+        raise HTTPException(409, "Aucune approbation en attente pour cette conversation")
+    return await executer(Command(resume=decision.model_dump()), thread_id)
