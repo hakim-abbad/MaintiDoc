@@ -23,3 +23,10 @@ data/corpus/**/*.pdf
 # Les jeux train/val/test.jsonl et les tableaux de resultats/ restent versionnés.
 /mlruns/
 /entrainement/questions_cache.jsonl
+
+# Étape 3 : base de maintenance de démo, clé des jetons d'approbation, états de l'agent.
+# La base est recréée avec ses données de démo au premier lancement ; la clé ne doit
+# jamais être publiée (elle permettrait de fabriquer des approbations).
+/data/maintenance.db
+/data/.secret_approbation
+/data/agent_checkpoints.db*
