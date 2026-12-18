@@ -119,3 +119,23 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/question -ContentType 
 ~~~
 
 Sur la RTX 3050 (4 Go), l'indexation complète prend 30 minutes pour 5 398 fragments (4 058 de texte, 1 029 de tableaux, 311 figures). Les réponses aux six questions de test sont dans `resultats/semaine1_questions.md`.
+
+## Étape 3 : agent LangGraph et serveur MCP
+
+L'onglet **Agent** de Streamlit (route `POST /agent` de l'API) enchaîne : garde-fou contre l'injection, planification par le LLM, analyse de la photo (VLM), recherche dans les manuels (RAG), historique et tickets ouverts de l'équipement via le **serveur MCP**, brouillon de ticket, **approbation humaine obligatoire**, puis création du ticket. Budgets par demande : 6 appels de modèle, 3 appels MCP, 60 s de traitement.
+
+Lancer, dans trois fenêtres PowerShell (Qdrant et Ollama démarrés) :
+
+~~~powershell
+.\.venv\Scripts\python.exe scripts\serveur_mcp.py                       # outils MCP sur http://127.0.0.1:23000/mcp
+.\.venv\Scripts\python.exe -m uvicorn api:app --app-dir scripts --port 8000
+.\.venv\Scripts\python.exe -m streamlit run scripts\app.py
+~~~
+
+Équipements de démonstration (créés au premier lancement dans `data/maintenance.db`) : P-101 (Goulds 3196), P-102 (Grundfos NK), P-103 (KSB série B), C-301 (Ingersoll Rand SS3), C-302 (Quincy QRS) et P-900, réservé au rôle responsable pour montrer un accès interdit.
+
+- `scripts/maintenance.py` : base SQLite (équipements, interventions, tickets), contrôle des rôles, jetons d'approbation signés (HMAC) à usage unique, création de ticket idempotente.
+- `scripts/serveur_mcp.py` : serveur FastMCP avec `get_equipment_history`, `get_open_tickets` et `create_ticket(..., approval_token, cle_idempotence)`.
+- `scripts/graphe.py` : graphe LangGraph (nœuds, routage conditionnel, `interrupt()` pour l'approbation, budgets, trace).
+- `tests/test_partie3.py` : 18 tests sans Ollama ni Qdrant (approbation, refus, idempotence, injection, budgets, accès interdit, flux HTTP complet).
+
