@@ -66,7 +66,7 @@ with st.sidebar:
         st.error(f"API injoignable sur {API}. Lancez uvicorn (voir README).")
 famille = None if famille == "toutes" else famille
 
-onglet_question, onglet_figures = st.tabs(["Question", "Recherche de figures"])
+onglet_question, onglet_agent, onglet_figures = st.tabs(["Question", "Agent : historique et tickets", "Recherche de figures"])
 
 with onglet_question:
     with st.form("question"):
@@ -110,3 +110,65 @@ with onglet_figures:
             with colonnes[i % 3]:
                 st.image(f"{API}/{f['image']}", caption=f"{f['fichier']} p.{f['page']}")
                 st.caption(f["description"][:200])
+
+
+def afficher_agent(r):
+    """Affiche une réponse de /agent : réponse, brouillon à approuver, ticket, trace et budgets."""
+    if r["statut"] == "refuse":
+        st.error(r["reponse"])
+    elif r["statut"] == "clarification":
+        st.warning("Précision nécessaire : " + r["reponse"])
+    elif r["statut"] == "acces_refuse":
+        st.error("Accès refusé. " + " ".join(r["alertes"]))
+    elif r["reponse"] and r["statut"] != "approbation_requise":
+        st.markdown(r["reponse"])
+    for a in r["alertes"]:
+        if r["statut"] != "acces_refuse":
+            st.info(a)
+    if r.get("documentation") and r["documentation"]["sources"]:
+        with st.expander("Sources dans les manuels"):
+            for s_ in r["documentation"]["sources"]:
+                st.write(f"{s_['fichier']} — page {s_['page']} ({s_['type']})")
+    if r["statut"] == "approbation_requise":
+        b = r["brouillon"]
+        st.subheader(f"Brouillon de ticket pour {b['equipement_id']}")
+        st.write(f"**{b['titre']}** — priorité {b['priorite']}")
+        st.write(b["description"])
+        if r["tickets_ouverts"]:
+            st.caption("Tickets déjà ouverts : " + " ; ".join(f"n°{t['id']} {t['titre']}" for t in r["tickets_ouverts"]))
+        approbateur = st.text_input("Votre nom (approbateur)", key="approbateur")
+        commentaire = st.text_input("Commentaire (facultatif)", key="commentaire")
+        col1, col2 = st.columns(2)
+        for colonne, libelle, valeur in ((col1, "Approuver et créer le ticket", True), (col2, "Refuser", False)):
+            if colonne.button(libelle, type="primary" if valeur else "secondary", disabled=len(approbateur.strip()) < 2):
+                try:
+                    st.session_state.agent = appeler(f"/agent/{r['thread_id']}/decision", json=dict(
+                        approuve=valeur, approbateur=approbateur, commentaire=commentaire))
+                    st.rerun()
+                except (RuntimeError, httpx.HTTPError) as exc:
+                    st.error(f"Échec : {exc}")
+    with st.expander("Trace de l'agent (étapes, budgets)"):
+        st.write(r["budgets"])
+        st.table([dict(étape=t["etape"], secondes=t["secondes"], détails=t["details"]) for t in r["trace"]])
+
+
+with onglet_agent:
+    st.caption("L'agent consulte les manuels, l'historique de l'équipement (serveur MCP) et peut préparer "
+               "un ticket. Aucun ticket n'est créé sans votre approbation. Équipements de démo : "
+               "P-101, P-102, P-103, C-301, C-302 (et P-900, réservé aux responsables).")
+    with st.form("agent"):
+        message = st.text_area("Votre demande", max_chars=1500, placeholder=(
+            "Ex. : La pompe P-101 vibre au palier côté accouplement. Consulte l'historique "
+            "et prépare un ticket si nécessaire."))
+        photo_agent = st.file_uploader("Photo (facultative)", type=["png", "jpg", "jpeg", "webp"], key="photo_agent")
+        lancer = st.form_submit_button("Envoyer à l'agent", type="primary")
+    if lancer and len(message.strip()) >= 3:
+        donnees = {"message": message, "role": role, **({"famille": famille} if famille else {})}
+        fichiers = {"photo": (photo_agent.name, photo_agent.getvalue(), photo_agent.type)} if photo_agent else None
+        try:
+            with st.spinner("L'agent travaille : plan, manuels, historique…"):
+                st.session_state.agent = appeler("/agent", data=donnees, files=fichiers)
+        except (RuntimeError, httpx.HTTPError) as exc:
+            st.error(f"Échec de la requête : {exc}")
+    if "agent" in st.session_state:
+        afficher_agent(st.session_state.agent)
