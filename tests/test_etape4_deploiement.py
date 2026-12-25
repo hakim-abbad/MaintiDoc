@@ -96,5 +96,29 @@ class VersionsTests(unittest.TestCase):
         self.assertEqual(v["budgets"]["appels_mcp"], 3)
 
 
+class VersionRerankerTests(unittest.TestCase):
+    def test_fine_tuned_reranker_gets_a_versioned_card(self):
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import finetune_reranker
+        with tempfile.TemporaryDirectory() as d:
+            modele, racine = Path(d) / "reranker", Path(d) / "depot"
+            modele.mkdir()
+            (modele / "model.safetensors").write_bytes(b"poids")
+            (racine / "entrainement").mkdir(parents=True)
+            for n in ("train", "val", "test"):
+                (racine / "entrainement" / f"{n}.jsonl").write_text(n, encoding="utf-8")
+            args = SimpleNamespace(epochs=3, lr=2e-5, batch=32, max_length=512)
+            with patch.object(finetune_reranker, "RERANKER_ADAPTE", modele), patch.object(finetune_reranker, "ROOT", racine), \
+                 patch.object(api, "RERANKER_ADAPTE", modele):
+                fiche = finetune_reranker.versionner(args, {"ndcg@10": 0.5}, {"ndcg@10": 0.6}, "run-1")
+                self.assertEqual(api.version_reranker()["version"], fiche["version"])
+            self.assertEqual(len(fiche["version"]), 12)
+            self.assertEqual(fiche["hyperparametres"]["max_length"], 512)
+            self.assertTrue((racine / "modeles" / "reranker-maintidoc.json").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

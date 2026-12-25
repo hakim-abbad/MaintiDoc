@@ -32,7 +32,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
-from index_qdrant import (FAMILLES, MODELE_DENSE, OLLAMA, RERANKER_BASE, ROOT, client_qdrant, rechercher,
+from index_qdrant import (FAMILLES, MODELE_DENSE, OLLAMA, RERANKER_ADAPTE, RERANKER_BASE, ROOT, client_qdrant, rechercher,
                           rechercher_figures)
 from vlm import VLM, AnalyseError, AnalysePhoto, analyser_photo
 import graphe  # noqa: E402
@@ -590,11 +590,21 @@ def commit_git():
         return None
 
 
+def version_reranker():
+    """Version du reranker adapté chargé (fiche écrite par finetune_reranker.py), sinon None."""
+    fiche = RERANKER_ADAPTE / "maintidoc_version.json"
+    if not fiche.exists():
+        return None
+    contenu = json.loads(fiche.read_text(encoding="utf-8"))
+    return dict(version=contenu["version"], run_mlflow=contenu.get("run_mlflow"), cree_le=contenu.get("cree_le"))
+
+
 @app.get("/version")
 def version():
     """Ce qui détermine le comportement du système : code, modèles et prompts versionnés."""
     return dict(api=app.version, commit=commit_git(), prompts=prompts.versions(),
                 modeles=dict(llm=GENERATEUR, vlm=VLM, embeddings=MODELE_DENSE, reranker=RERANKER_BASE,
-                             reranker_mode=os.getenv("MAINTIDOC_RERANKER", "auto")),
+                             reranker_mode=os.getenv("MAINTIDOC_RERANKER", "auto"),
+                             reranker_adapte=version_reranker()),
                 budgets=dict(appels_modele=graphe.BUDGET_MODELE, appels_mcp=graphe.BUDGET_MCP,
                              secondes=graphe.BUDGET_SECONDES, requetes_minute=LIMITE_MINUTE))

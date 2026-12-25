@@ -12,8 +12,10 @@ Suivi : mlruns/ (voir les essais avec : .\\.venv\\Scripts\\mlflow.exe ui --backe
     .\\.venv\\Scripts\\python.exe scripts\\finetune_reranker.py
 """
 import argparse
+import hashlib
 import json
 import os
+import time
 
 import httpx
 
@@ -110,7 +112,41 @@ def main():
         print("Après adaptation :", {k: round(v, 4) for k, v in apres.items()})
         modele.save_pretrained(str(RERANKER_ADAPTE))
         mlflow.log_param("sortie", str(RERANKER_ADAPTE))
-    print(f"Reranker adapté enregistré dans {RERANKER_ADAPTE}")
+        fiche = versionner(args, avant, apres, mlflow.active_run().info.run_id)
+        mlflow.log_dict(fiche, "reranker_version.json")
+        mlflow.log_artifacts(str(RERANKER_ADAPTE), artifact_path="reranker-maintidoc")
+    print(f"Reranker adapté enregistré dans {RERANKER_ADAPTE}, version {fiche['version']}")
+
+
+def empreinte_fichier(chemin):
+    h = hashlib.sha256()
+    with open(chemin, "rb") as f:
+        for bloc in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloc)
+    return h.hexdigest()
+
+
+def versionner(args, avant, apres, run_id):
+    """Fiche de version du reranker adapté (livrable L2.4 « reranker adapté et versionné »).
+
+    Les poids (environ 470 Mo) restent hors Git ; la fiche, elle, est versionnée dans
+    modeles/reranker-maintidoc.json : elle identifie les poids par leur empreinte SHA-256,
+    les données d'entraînement par la leur, et renvoie à l'essai MLflow qui les a produits.
+    L'API l'affiche sur /version.
+    """
+    poids = next(RERANKER_ADAPTE.glob("*.safetensors"))
+    fiche = dict(
+        version=empreinte_fichier(poids)[:12], modele_base=RERANKER_BASE, poids=poids.name,
+        sha256_poids=empreinte_fichier(poids), cree_le=time.strftime("%Y-%m-%dT%H:%M:%S%z"), run_mlflow=run_id,
+        donnees={n: empreinte_fichier(ROOT / "entrainement" / f"{n}.jsonl")[:12] for n in ("train", "val", "test")},
+        hyperparametres=dict(epochs=args.epochs, lr=args.lr, batch=args.batch, max_length=args.max_length),
+        validation_avant={k: round(v, 4) for k, v in avant.items()},
+        validation_apres={k: round(v, 4) for k, v in apres.items()})
+    texte = json.dumps(fiche, ensure_ascii=False, indent=2) + "\n"
+    (RERANKER_ADAPTE / "maintidoc_version.json").write_text(texte, encoding="utf-8")
+    (ROOT / "modeles").mkdir(exist_ok=True)
+    (ROOT / "modeles" / "reranker-maintidoc.json").write_text(texte, encoding="utf-8")
+    return fiche
 
 
 if __name__ == "__main__":
