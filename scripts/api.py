@@ -12,6 +12,7 @@ client appelle en HTTP/JSON.
 « Authorization: Bearer … », obtenu par /auth/connexion ou, pour le bot, par
 /auth/messagerie). Le rôle vient du compte côté serveur, jamais du client.
 """
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -397,8 +398,17 @@ async def mcp_agent(outil, arguments, jeton=None):
     if jeton:
         connexion["headers"] = {"Authorization": f"Bearer {jeton}"}
     client = MultiServerMCPClient({"maintenance": connexion})
-    async with client.session("maintenance") as session:
-        resultat = await session.call_tool(outil, arguments)
+    # Une nouvelle tentative si la connexion échoue (serveur MCP pas encore prêt, session
+    # fermée en route) : sans danger, create_ticket est idempotent grâce à sa clé.
+    for tentative in range(2):
+        try:
+            async with client.session("maintenance") as session:
+                resultat = await session.call_tool(outil, arguments)
+            break
+        except Exception:  # noqa: BLE001 - erreurs de transport (httpx, anyio, groupes d'exceptions)
+            if tentative:
+                raise
+            await asyncio.sleep(1.0)
     if resultat.structuredContent:
         return resultat.structuredContent.get("result", resultat.structuredContent)
     return json.loads(resultat.content[0].text)

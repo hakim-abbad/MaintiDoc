@@ -122,3 +122,39 @@ class VersionRerankerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NouvelleTentativeMcpTests(unittest.TestCase):
+    """L'API refait un appel MCP si la connexion échoue une fois (serveur pas encore prêt)."""
+
+    def lancer(self, echecs):
+        import asyncio
+        from contextlib import asynccontextmanager
+        from types import SimpleNamespace
+        from unittest import mock
+
+        import api
+        appels = []
+
+        class Client:
+            def __init__(self, *_):
+                pass
+
+            @asynccontextmanager
+            async def session(self, _nom):
+                appels.append(1)
+                if len(appels) <= echecs:
+                    raise OSError("serveur MCP pas prêt")
+                yield SimpleNamespace(call_tool=mock.AsyncMock(return_value=SimpleNamespace(
+                    structuredContent={"result": {"ok": True}}, content=[])))
+
+        with mock.patch("langchain_mcp_adapters.client.MultiServerMCPClient", Client), \
+                mock.patch.object(api.asyncio, "sleep", mock.AsyncMock()):
+            return asyncio.run(api.mcp_agent("get_open_tickets", {})), len(appels)
+
+    def test_second_attempt_succeeds(self):
+        self.assertEqual(self.lancer(echecs=1), ({"ok": True}, 2))
+
+    def test_two_failures_raise(self):
+        with self.assertRaises(OSError):
+            self.lancer(echecs=2)
