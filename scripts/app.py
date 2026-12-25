@@ -100,7 +100,12 @@ with st.sidebar:
     famille = st.selectbox("Famille d'équipement", ["toutes", "pompes", "compresseurs"])
     try:
         etat = httpx.get(f"{API}/sante", timeout=5, trust_env=False).json()
-        st.success(f"API joignable : {etat['qdrant']} fragments indexés") if etat["ok"] else st.error(str(etat))
+        if not etat["ok"]:
+            st.error(str(etat))
+        elif isinstance(etat["qdrant"], int):
+            st.success(f"API joignable : {etat['qdrant']} fragments indexés")
+        else:  # API de démonstration sans GPU (scripts/demo_sans_gpu.py)
+            st.success(f"API joignable : {etat['qdrant']}")
     except httpx.HTTPError:
         st.error(f"API injoignable sur {API}. Lancez uvicorn (voir README).")
 famille = None if famille == "toutes" else famille
@@ -200,7 +205,7 @@ with onglet_agent:
     st.caption("L'agent consulte les manuels, l'historique de l'équipement (serveur MCP) et peut préparer "
                "un ticket. Aucun ticket n'est créé sans votre approbation. Équipements de démo : "
                "P-101, P-102, P-103, C-301, C-302 (et P-900, réservé aux responsables).")
-    with st.form("agent"):
+    with st.form("formulaire_agent"):
         message = st.text_area("Votre demande", max_chars=1500, placeholder=(
             "Ex. : La pompe P-101 vibre au palier côté accouplement. Consulte l'historique "
             "et prépare un ticket si nécessaire."))
