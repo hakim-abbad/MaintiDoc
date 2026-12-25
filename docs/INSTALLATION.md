@@ -75,7 +75,21 @@ l'API, restaure l'index depuis Google Drive, crée les comptes de démo, et peut
 le banc de 150 scénarios (étapes 16 et 17). Pour le bot, ajouter le secret Colab `TELEGRAM_TOKEN`
 (icône clé à gauche).
 
-## 3. Installation manuelle (développement)
+## 3. Démonstration sans GPU (sur un PC ordinaire)
+
+Pour montrer le fonctionnement sans Ollama, Qdrant ni GPU : tout le vrai code tourne (API, comptes et
+sessions, agent LangGraph avec approbation, serveur MCP, garde-fous). Seuls le LLM, la recherche dans les
+manuels et l'analyse de photo donnent des réponses préenregistrées, marquées « [démo] ».
+
+```bash
+python scripts/demo_sans_gpu.py              # scénario commenté en 13 étapes dans la console
+python scripts/demo_sans_gpu.py --serveur    # API de démo sur le port 8000, comptes affichés
+streamlit run scripts/app.py                 # dans un 2e terminal, avec --serveur
+```
+
+Les données vont dans un dossier temporaire ; la vraie base n'est pas modifiée.
+
+## 4. Installation manuelle (développement)
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt   # Windows : .venv\Scripts\...
