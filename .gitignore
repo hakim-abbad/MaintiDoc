@@ -30,3 +30,7 @@ data/corpus/**/*.pdf
 /data/maintenance.db
 /data/.secret_approbation
 /data/agent_checkpoints.db*
+
+# Étape 4 : journal des requêtes, comptes (dans maintenance.db) et résultats bruts du banc.
+/data/journal.jsonl
+/evaluation/resultats/*.jsonl

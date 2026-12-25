@@ -1,27 +1,161 @@
-services:
-  # Partie I : PostgreSQL + pgvector (indexation de l'article, scripts existants).
-  postgres:
-    image: pgvector/pgvector:pg17
-    environment:
-      POSTGRES_DB: maintidoc
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configurer le fichier .env}
-    ports:
-      - "127.0.0.1:55432:5432"
-    volumes:
-      - donnees:/var/lib/postgresql/data
+# MaintiDoc : déploiement complet avec Docker Compose (étape 4).
+#
+#   cp .env.example .env            # puis renseigner les secrets
+#   docker compose up -d --build    # Qdrant, Ollama (+ modèles), MCP, API, Streamlit, MLflow
+#   docker compose --profile bot up -d          # + bot Telegram (TELEGRAM_TOKEN requis)
+#   docker compose --profile outils run --rm indexation   # télécharger et indexer le corpus
+#   GPU NVIDIA : docker compose -f compose.yaml -f compose.gpu.yaml up -d
+#
+# Tous les ports sont liés à 127.0.0.1 : rien n'est exposé au réseau local.
+# Les versions (images, modèles Ollama, paquets Python) sont épinglées : deux
+# installations à partir du même commit se comportent de la même façon.
 
-  # Semaine 1 (architecture cible) : Qdrant stocke, pour chaque fragment du corpus,
-  # un vecteur dense (bge-m3) et un vecteur creux BM25, et sait les fusionner en RRF.
-  # Version épinglée pour que tout le monde obtienne le même comportement.
-  # Ports liés à 127.0.0.1 : la base n'est pas exposée au réseau local.
+x-maintidoc: &maintidoc
+  build:
+    context: .
+    args:
+      COMMIT: ${MAINTIDOC_COMMIT:-inconnu}
+  image: maintidoc:0.5.0
+  restart: unless-stopped
+  env_file: .env
+  environment: &environnement
+    QDRANT_URL: http://qdrant:6333
+    OLLAMA_URL: http://ollama:11434
+    MAINTIDOC_MCP_URL: http://mcp:23000/mcp
+    MAINTIDOC_API: http://api:8000
+    MAINTIDOC_LLM: ${MAINTIDOC_LLM:-qwen3.5:4b}
+    MAINTIDOC_VLM: ${MAINTIDOC_VLM:-qwen2.5vl:3b}
+  volumes:
+    - donnees_app:/app/data          # base maintenance, comptes, checkpoints, journal
+    - extraits:/app/extraits         # textes et figures extraits des PDF
+    - modeles:/app/.modeles          # reranker fine-tuné, caches Hugging Face
+
+services:
   qdrant:
     image: qdrant/qdrant:v1.20.3
+    restart: unless-stopped
     ports:
       - "127.0.0.1:6333:6333"  # API REST (et tableau de bord : http://127.0.0.1:6333/dashboard)
       - "127.0.0.1:6334:6334"  # API gRPC
     volumes:
       - qdrant:/qdrant/storage
 
+  ollama:
+    image: ollama/ollama:0.40.24
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      retries: 30
+
+  # Tâche ponctuelle : télécharge les modèles épinglés, puis s'arrête.
+  ollama-modeles:
+    image: ollama/ollama:0.40.24
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        ollama pull bge-m3 &&
+        ollama pull ${MAINTIDOC_LLM:-qwen3.5:4b} &&
+        ollama pull ${MAINTIDOC_VLM:-qwen2.5vl:3b}
+    restart: "no"
+
+  mcp:
+    <<: *maintidoc
+    command: ["python", "scripts/serveur_mcp.py"]
+    environment:
+      <<: *environnement
+      MAINTIDOC_MCP_HOST: 0.0.0.0
+    expose:
+      - "23000"
+
+  api:
+    <<: *maintidoc
+    command: ["python", "-m", "uvicorn", "api:app", "--app-dir", "scripts", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      qdrant:
+        condition: service_started
+      ollama:
+        condition: service_healthy
+      mcp:
+        condition: service_started
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/version')"]
+      interval: 10s
+      retries: 30
+
+  streamlit:
+    <<: *maintidoc
+    command: ["python", "-m", "streamlit", "run", "scripts/app.py", "--server.address", "0.0.0.0",
+              "--server.port", "8501", "--server.headless", "true"]
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8501:8501"
+
+  bot:
+    <<: *maintidoc
+    profiles: ["bot"]
+    command: ["python", "scripts/bot_telegram.py"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  mlflow:
+    <<: *maintidoc
+    command: ["python", "-m", "mlflow", "server", "--backend-store-uri", "sqlite:///mlruns/mlflow.db",
+              "--default-artifact-root", "/app/mlruns/artefacts", "--host", "0.0.0.0", "--port", "5000"]
+    volumes:
+      - mlruns:/app/mlruns
+    ports:
+      - "127.0.0.1:5000:5000"
+
+  # Outil ponctuel : télécharge les manuels (sources.csv) puis indexe le corpus dans Qdrant.
+  indexation:
+    <<: *maintidoc
+    profiles: ["outils"]
+    restart: "no"
+    command: ["/bin/sh", "-c", "python scripts/telecharger_corpus.py && python scripts/index_qdrant.py --indexer"]
+    volumes:
+      - donnees_app:/app/data
+      - corpus:/app/data/corpus
+      - extraits:/app/extraits
+      - modeles:/app/.modeles
+    depends_on:
+      ollama:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+
+  # Partie I (article « Attention ») : PostgreSQL + pgvector, gardé pour mémoire.
+  postgres:
+    image: pgvector/pgvector:pg17
+    profiles: ["partie1"]
+    environment:
+      POSTGRES_DB: maintidoc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}   # à renseigner dans .env (profil partie1 seulement)
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - donnees:/var/lib/postgresql/data
+
 volumes:
   donnees:
   qdrant:
+  ollama:
+  donnees_app:
+  extraits:
+  modeles:
+  mlruns:
+  corpus:

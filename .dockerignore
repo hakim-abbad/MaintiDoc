@@ -1,0 +1,16 @@
+.git
+.venv
+.vscode
+**/__pycache__
+.env
+.env.*
+!.env.example
+.modeles
+extraits
+mlruns
+data
+!data/corpus/sources.csv
+entrainement
+resultats
+tests
+*.pdf
