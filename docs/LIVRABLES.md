@@ -54,10 +54,10 @@ Correspondance entre les livrables de la feuille de route (Pr. M. Youssfi) et le
 | L4.1 Bot Telegram opérationnel | `scripts/bot_telegram.py` (/start, /ask, /analyze, /history, /tickets, /create_ticket, /approve, /cancel) |
 | L4.2 Backend intégré avec gestion des identités | `scripts/identites.py`, routes `/auth/*`, rôle lu sur le compte |
 | L4.3 Docker Compose et guide d'installation | `Dockerfile`, `compose.yaml`, `compose.gpu.yaml`, [docs/INSTALLATION.md](INSTALLATION.md) |
-| L4.4 Tests automatisés et scénarios de sécurité | `tests/` (184 tests), [docs/RAPPORT_TESTS.md](RAPPORT_TESTS.md) |
-| L4.5 Rapport d'évaluation et de performances | `scripts/banc_scenarios.py`, `evaluation/scenarios.jsonl`, `evaluation/rapport_banc.md`, MLflow `maintidoc-banc` |
+| L4.4 Tests automatisés et scénarios de sécurité | `tests/` (186 tests), [docs/RAPPORT_TESTS.md](RAPPORT_TESTS.md) |
+| L4.5 Rapport d'évaluation et de performances | [docs/RAPPORT_EVALUATION.md](RAPPORT_EVALUATION.md), `scripts/banc_scenarios.py`, `evaluation/scenarios.jsonl`, `evaluation/rapport_banc.md`, MLflow `maintidoc-banc` |
 | L4.6 Documentation utilisateur et technique | [docs/GUIDE_UTILISATEUR.md](GUIDE_UTILISATEUR.md), [docs/DOCUMENTATION_TECHNIQUE.md](DOCUMENTATION_TECHNIQUE.md) |
-| L4.7 Démonstration et soutenance | scénario de démonstration ci-dessous |
+| L4.7 Démonstration et soutenance | scénario de démonstration ci-dessous ; démo sans GPU : `scripts/demo_sans_gpu.py` |
 
 ## Scénario de démonstration (critères de validation des quatre étapes)
 
