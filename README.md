@@ -135,7 +135,7 @@ Lancer, dans trois fenêtres PowerShell (Qdrant et Ollama démarrés) :
 Équipements de démonstration (créés au premier lancement dans `data/maintenance.db`) : P-101 (Goulds 3196), P-102 (Grundfos NK), P-103 (KSB série B), C-301 (Ingersoll Rand SS3), C-302 (Quincy QRS) et P-900, réservé au rôle responsable pour montrer un accès interdit.
 
 - `scripts/maintenance.py` : base SQLite (équipements, interventions, tickets), contrôle des rôles, jetons d'approbation signés (HMAC) à usage unique, création de ticket idempotente.
-- `scripts/serveur_mcp.py` : serveur FastMCP avec `get_equipment_history`, `get_open_tickets` et `create_ticket(..., approval_token, cle_idempotence)`.
+- `scripts/serveur_mcp.py` : serveur FastMCP avec `get_equipment_history`, `get_open_tickets` et `create_ticket(equipment_id, title, description, approval_token)`.
 - `scripts/graphe.py` : graphe LangGraph (nœuds, routage conditionnel, `interrupt()` pour l'approbation, budgets, trace).
 - `tests/test_partie3.py` : 18 tests sans Ollama ni Qdrant (approbation, refus, idempotence, injection, budgets, accès interdit, flux HTTP complet).
 
@@ -148,9 +148,9 @@ Lancer, dans trois fenêtres PowerShell (Qdrant et Ollama démarrés) :
 - **Versions** : `prompts/*.txt` (empreintes sur `GET /version`), dépendances et images épinglées.
 - **Déploiement** : `Dockerfile`, `compose.yaml` (Qdrant, Ollama, MCP, API, Streamlit, bot, MLflow), surcouche `compose.gpu.yaml`.
 - **Évaluation** : `scripts/banc_scenarios.py` exécute 150 scénarios (citations, sécurité, latence, ressources) et les enregistre dans MLflow. Le rapport est dans `evaluation/rapport_banc.md`.
-- **Tests** : 180 tests automatiques (`python -m unittest discover -s tests`).
+- **Tests** : 184 tests automatiques (`python -m unittest discover -s tests`).
 
-Documentation : [installation](docs/INSTALLATION.md), [guide utilisateur](docs/GUIDE_UTILISATEUR.md), [documentation technique](docs/DOCUMENTATION_TECHNIQUE.md).
+Livrables : [correspondance complète](docs/LIVRABLES.md). Documentation : [note de cadrage](docs/NOTE_DE_CADRAGE.md), [workflow LangGraph](docs/WORKFLOW_LANGGRAPH.md), [rapport de tests](docs/RAPPORT_TESTS.md), [installation](docs/INSTALLATION.md), [guide utilisateur](docs/GUIDE_UTILISATEUR.md), [documentation technique](docs/DOCUMENTATION_TECHNIQUE.md).
 
 ~~~powershell
 copy .env.example .env      # renseigner MAINTIDOC_SECRET, MAINTIDOC_CLE_BOT, TELEGRAM_TOKEN

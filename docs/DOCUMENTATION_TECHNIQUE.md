@@ -72,7 +72,7 @@
 
 ## Tests et évaluation
 
-- `python -m unittest discover -s tests` : 180 tests sans GPU ni réseau (faux LLM, RAG et VLM ; MCP en processus).
+- `python -m unittest discover -s tests` : 184 tests sans GPU ni réseau (faux LLM, RAG et VLM ; MCP en processus).
   Dont 24 injections, 8 faux positifs, 20 contrôles d'accès et d'identité, 11 tests d'approbation,
   23 tests du bot de bout en bout (bot → API → agent → MCP).
 - `python scripts/banc_scenarios.py` : 150 scénarios contre le système réel (60 questions documentaires

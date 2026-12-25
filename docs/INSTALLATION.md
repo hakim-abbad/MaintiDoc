@@ -82,7 +82,7 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt   # Windows : 
 python scripts/serveur_mcp.py &                                       # MCP sur :23000
 python -m uvicorn api:app --app-dir scripts --port 8000 &
 python -m streamlit run scripts/app.py
-python -m unittest discover -s tests                                  # 180 tests, sans GPU ni réseau
+python -m unittest discover -s tests                                  # 184 tests, sans GPU ni réseau
 ```
 
 ## Dépannage
