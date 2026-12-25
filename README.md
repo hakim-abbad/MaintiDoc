@@ -139,3 +139,22 @@ Lancer, dans trois fenêtres PowerShell (Qdrant et Ollama démarrés) :
 - `scripts/graphe.py` : graphe LangGraph (nœuds, routage conditionnel, `interrupt()` pour l'approbation, budgets, trace).
 - `tests/test_partie3.py` : 18 tests sans Ollama ni Qdrant (approbation, refus, idempotence, injection, budgets, accès interdit, flux HTTP complet).
 
+
+## Étape 4 : bot Telegram, identités, déploiement et évaluation
+
+- **Identités** (`scripts/identites.py`) : comptes avec rôle, mots de passe PBKDF2, sessions JWT de 8 h. Chaque route exige `Authorization: Bearer <jeton>` ; le rôle vient du compte, plus jamais du client. Le serveur MCP vérifie lui aussi le jeton.
+- **Bot Telegram** (`scripts/bot_telegram.py`) : `/start`, `/ask`, `/analyze`, `/history`, `/tickets`, `/create_ticket`, `/approve`, `/cancel`. Un compte Telegram doit être lié à un compte MaintiDoc par un code à usage unique (Streamlit > « Code pour le bot Telegram »).
+- **Sécurité** : garde-fou de 22 motifs (français et anglais), approbation par empreinte du brouillon, 30 requêtes par minute et par utilisateur, journal minimal `data/journal.jsonl`.
+- **Versions** : `prompts/*.txt` (empreintes sur `GET /version`), dépendances et images épinglées.
+- **Déploiement** : `Dockerfile`, `compose.yaml` (Qdrant, Ollama, MCP, API, Streamlit, bot, MLflow), surcouche `compose.gpu.yaml`.
+- **Évaluation** : `scripts/banc_scenarios.py` exécute 150 scénarios (citations, sécurité, latence, ressources) et les enregistre dans MLflow. Le rapport est dans `evaluation/rapport_banc.md`.
+- **Tests** : 180 tests automatiques (`python -m unittest discover -s tests`).
+
+Documentation : [installation](docs/INSTALLATION.md), [guide utilisateur](docs/GUIDE_UTILISATEUR.md), [documentation technique](docs/DOCUMENTATION_TECHNIQUE.md).
+
+~~~powershell
+copy .env.example .env      # renseigner MAINTIDOC_SECRET, MAINTIDOC_CLE_BOT, TELEGRAM_TOKEN
+docker compose up -d --build
+docker compose exec api python scripts/identites.py demo
+docker compose --profile bot up -d
+~~~
