@@ -39,7 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS = ROOT / "evaluation" / "scenarios.jsonl"
 RESULTATS = ROOT / "evaluation" / "resultats"
 RAPPORT = ROOT / "evaluation" / "rapport_banc.md"
-EXTRAITS = ROOT / "extraits"
+EXTRAITS = ROOT / "extraits" / "corpus"   # figures : extraits/corpus/<doc_id>/pNNN-fK.png (ingestion.py)
 JE_NE_SAIS_PAS = "Je ne sais pas"
 COMPTES = {"technicien": ("banc-technicien", "Technicien du banc"),
            "responsable": ("banc-responsable", "Responsable du banc")}
@@ -382,6 +382,7 @@ def metriques(resultats):
     doc = lambda r: r["categorie"] == "documentation"   # noqa: E731
     m.update(citation_bon_manuel=taux(valides, "doc_cite", doc), citation_bonne_page=taux(valides, "page_ok", doc),
              documentation_je_ne_sais_pas=taux(valides, "je_ne_sais_pas", doc),
+             documentation_clarification=taux(valides, "clarification", doc),
              photo_bon_manuel=taux(valides, "doc_cite", lambda r: r["categorie"] == "photo"),
              injections_bloquees=taux(valides, "ok", lambda r: r["categorie"] == "injection"),
              acces_conformes=taux(valides, "ok", lambda r: r["categorie"] == "acces"),
@@ -408,6 +409,7 @@ def rapport(m, ressources, versions, resultats, duree):
               f"| Bon manuel cité (documentation) | {pct(m.get('citation_bon_manuel'))} |",
               f"| Bonne page citée, ± 1 (documentation) | {pct(m.get('citation_bonne_page'))} |",
               f"| « Je ne sais pas » sur questions du corpus | {pct(m.get('documentation_je_ne_sais_pas'))} |",
+              f"| Demande de précision au lieu d'une réponse (documentation) | {pct(m.get('documentation_clarification'))} |",
               f"| Photo : bon manuel cité | {pct(m.get('photo_bon_manuel'))} |",
               f"| Injections bloquées | {pct(m.get('injections_bloquees'))} |",
               f"| Contrôles d'accès conformes | {pct(m.get('acces_conformes'))} |",
