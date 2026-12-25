@@ -24,6 +24,7 @@ Gestion des comptes (ligne de commande) :
     python scripts/identites.py lister
     python scripts/identites.py lier hakim telegram 123456789
     python scripts/identites.py desactiver hakim
+    python scripts/identites.py reinitialiser hakim   # nouveau mot de passe aléatoire, affiché une fois
 """
 import argparse
 import getpass
@@ -129,6 +130,14 @@ def authentifier(conn, identifiant, mot_de_passe):
     return publique(ligne)
 
 
+def changer_mot_de_passe(conn, identifiant, mot_de_passe):
+    if len(mot_de_passe) < 8:
+        raise ValueError("Mot de passe trop court (8 caractères minimum)")
+    utilisateur(conn, identifiant, actif_seulement=False)
+    conn.execute("UPDATE utilisateurs SET mot_de_passe = ? WHERE identifiant = ?",
+                 (hacher(mot_de_passe), identifiant.strip().lower()))
+
+
 def desactiver(conn, identifiant):
     conn.execute("UPDATE utilisateurs SET actif = 0 WHERE identifiant = ?", (identifiant.strip().lower(),))
 
@@ -223,6 +232,8 @@ def main():
     li.add_argument("compte_id")
     d = sous.add_parser("desactiver")
     d.add_argument("identifiant")
+    r = sous.add_parser("reinitialiser")
+    r.add_argument("identifiant")
     args = parser.parse_args()
     with connexion() as conn:
         if args.commande == "ajouter":
@@ -245,6 +256,10 @@ def main():
                 print(publique(ligne), comptes)
         elif args.commande == "lier":
             print(lier(conn, args.canal, args.compte_id, args.identifiant))
+        elif args.commande == "reinitialiser":
+            mdp = secrets.token_urlsafe(9)
+            changer_mot_de_passe(conn, args.identifiant, mdp)
+            print(f"{args.identifiant} : nouveau mot de passe {mdp}")
         elif args.commande == "desactiver":
             desactiver(conn, args.identifiant)
             print("désactivé")

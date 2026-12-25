@@ -69,7 +69,7 @@ docker compose down -v              # ATTENTION : supprime aussi les volumes
 
 ## 2. Sur Google Colab (GPU T4)
 
-Ouvrir `MaintiDoc_Colab.ipynb` dans Colab, choisir *Exécution > Modifier le type d'exécution > GPU T4*,
+Ouvrir `colab/MaintiDoc_Colab.ipynb` dans Colab (Fichier > Importer > GitHub), choisir *Exécution > Modifier le type d'exécution > GPU T4*,
 puis *Tout exécuter*. Le notebook installe les dépendances, démarre Ollama, Qdrant, le serveur MCP et
 l'API, restaure l'index depuis Google Drive, crée les comptes de démo, et peut lancer le bot Telegram et
 le banc de 150 scénarios (étapes 16 et 17). Pour le bot, ajouter le secret Colab `TELEGRAM_TOKEN`

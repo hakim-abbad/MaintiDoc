@@ -47,6 +47,13 @@ class ComptesTests(outils.BaseTemporaire):
         with self.assertRaises(sqlite3.IntegrityError), identites.connexion() as conn:
             identites.ajouter(conn, "tech", "Doublon", "technicien", outils.MDP)
 
+    def test_password_can_be_reset(self):
+        with identites.connexion() as conn:
+            identites.changer_mot_de_passe(conn, "tech", "nouveau-mot-de-passe")
+            self.assertEqual(identites.authentifier(conn, "tech", "nouveau-mot-de-passe")["identifiant"], "tech")
+            with self.assertRaises(identites.IdentiteRefusee):
+                identites.authentifier(conn, "tech", outils.MDP)
+
     def test_deactivated_account_cannot_log_in(self):
         with identites.connexion() as conn:
             identites.desactiver(conn, "tech")
