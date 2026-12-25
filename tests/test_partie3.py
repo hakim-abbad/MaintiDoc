@@ -131,10 +131,10 @@ class ServeurMcpTests(BaseTemporaire):
         self.assertEqual(noms, {"get_equipment_history", "get_open_tickets", "create_ticket"})
 
     def test_errors_are_returned_not_raised(self):
-        self.assertEqual(self.appeler("get_equipment_history", equipement_id="P-900")["erreur"], "acces_refuse")
-        self.assertEqual(self.appeler("get_open_tickets", equipement_id="X-999")["erreur"], "inconnu")
-        r = self.appeler("create_ticket", equipement_id="C-301", titre="Titre", description="Description",
-                         priorite="haute", approval_token="faux.jeton", cle_idempotence="k")
+        self.assertEqual(self.appeler("get_equipment_history", equipment_id="P-900")["erreur"], "acces_refuse")
+        self.assertEqual(self.appeler("get_open_tickets", equipment_id="X-999")["erreur"], "inconnu")
+        r = self.appeler("create_ticket", equipment_id="C-301", title="Titre", description="Description",
+                         priority="haute", approval_token="faux.jeton", idempotency_key="k")
         self.assertEqual(r["erreur"], "jeton_invalide")
 
 

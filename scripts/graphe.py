@@ -273,12 +273,12 @@ async def maintenance_mcp(etat, config):
     eid, role = etat["plan"]["equipement_id"], etat["role"]
     if not reste_mcp(etat, 2):
         return dict(alertes=alerte(etat, "Budget MCP atteint : historique non consulté."))
-    hist = await d.mcp("get_equipment_history", dict(equipement_id=eid, role=role, limite=5))
+    hist = await d.mcp("get_equipment_history", dict(equipment_id=eid, role=role, limit=5))
     if "erreur" in hist:
         statut = "acces_refuse" if hist["erreur"] == "acces_refuse" else "termine"
         return dict(appels_mcp=etat.get("appels_mcp", 0) + 1, statut=statut,
                     alertes=alerte(etat, hist["message"]), _trace=hist["erreur"])
-    ouverts = await d.mcp("get_open_tickets", dict(equipement_id=eid, role=role))
+    ouverts = await d.mcp("get_open_tickets", dict(equipment_id=eid, role=role))
     return dict(equipement=hist["equipement"], interventions=hist["interventions"],
                 tickets_ouverts=ouverts.get("tickets", []), appels_mcp=etat.get("appels_mcp", 0) + 2,
                 _trace=f"{len(hist['interventions'])} interventions, {len(ouverts.get('tickets', []))} tickets ouverts")
@@ -344,14 +344,14 @@ async def creer_ticket(etat, config):
         return dict(alertes=alerte(etat, "Budget MCP atteint : ticket non créé."))
     # Le jeton est fabriqué ICI, par du code, après la décision humaine : le LLM ne le voit jamais.
     jeton = d.emettre_jeton(b["equipement_id"], b["titre"], b["description"], b["priorite"],
-                            etat["decision"]["approbateur"] or "utilisateur")
+                            etat["decision"]["approbateur"] or "utilisateur", utilisateur=etat.get("utilisateur"))
     # Clé d'idempotence déterministe : relancer cette étape (coupure réseau, double clic)
     # renvoie le même ticket au lieu d'en créer un deuxième.
     cle = hashlib.sha256(json.dumps(b, sort_keys=True, ensure_ascii=False).encode()
                          + config["configurable"].get("thread_id", "").encode()).hexdigest()[:32]
-    resultat = await d.mcp("create_ticket", dict(equipement_id=b["equipement_id"], titre=b["titre"],
-                                                 description=b["description"], priorite=b["priorite"],
-                                                 approval_token=jeton, cle_idempotence=cle, role=etat["role"]))
+    resultat = await d.mcp("create_ticket", dict(equipment_id=b["equipement_id"], title=b["titre"],
+                                                 description=b["description"], priority=b["priorite"],
+                                                 approval_token=jeton, idempotency_key=cle, role=etat["role"]))
     if "erreur" in resultat:
         return dict(appels_mcp=etat["appels_mcp"] + 1, alertes=alerte(etat, resultat["message"]))
     return dict(ticket=resultat["ticket"], appels_mcp=etat["appels_mcp"] + 1,

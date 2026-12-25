@@ -21,6 +21,7 @@ Sans requête HTTP (transport stdio, ou appel direct dans les tests), l'appelant
 un processus local de confiance et l'argument « role » est utilisé.
 """
 import argparse
+import hashlib
 import os
 from typing import Literal
 
@@ -51,57 +52,63 @@ def _erreur(exc):
 
 
 def appelant(ctx, role):
-    """(rôle, nom) de l'appelant. En HTTP, ils viennent du JWT ; sinon, de l'argument."""
+    """(rôle, nom, identifiant) de l'appelant. En HTTP, ils viennent du JWT ; sinon, de l'argument."""
     try:
         requete = ctx.request_context.request
     except (ValueError, AttributeError, LookupError):
         requete = None
     if requete is None or not hasattr(requete, "headers"):
-        return role, "assistant MaintiDoc"
+        return role, "assistant MaintiDoc", None
     entete = requete.headers.get("authorization", "")
     if not entete.lower().startswith("bearer "):
         raise identites.IdentiteRefusee("Jeton de session requis pour appeler ce serveur MCP")
     with identites.connexion() as conn:
         compte = identites.lire_session(conn, entete.split(" ", 1)[1].strip())
-    return compte["role"], compte["nom"]
+    return compte["role"], compte["nom"], compte["identifiant"]
 
+
+# Signatures de la feuille de route : get_equipment_history(equipment_id),
+# get_open_tickets(equipment_id), create_ticket(equipment_id, title, description, approval_token).
+# Paramètres facultatifs en plus : priority, idempotency_key, limit et role (ignoré en HTTP).
 
 @mcp.tool()
-def get_equipment_history(equipement_id: str, ctx: Context, role: Role = "technicien", limite: int = 5) -> dict:
+def get_equipment_history(equipment_id: str, ctx: Context, limit: int = 5, role: Role = "technicien") -> dict:
     """Dernières interventions sur un équipement (date, technicien, type, description)."""
     try:
-        role, _ = appelant(ctx, role)
+        role, _, _ = appelant(ctx, role)
         with maintenance.connexion() as conn:
-            return maintenance.historique(conn, equipement_id, role, min(max(limite, 1), 20))
+            return maintenance.historique(conn, equipment_id, role, min(max(limit, 1), 20))
     except (maintenance.AccesRefuse, identites.IdentiteRefusee, KeyError) as exc:
         return _erreur(exc)
 
 
 @mcp.tool()
-def get_open_tickets(equipement_id: str, ctx: Context, role: Role = "technicien") -> dict:
+def get_open_tickets(equipment_id: str, ctx: Context, role: Role = "technicien") -> dict:
     """Tickets encore ouverts sur un équipement, pour éviter de créer un doublon."""
     try:
-        role, _ = appelant(ctx, role)
+        role, _, _ = appelant(ctx, role)
         with maintenance.connexion() as conn:
-            return dict(equipement_id=equipement_id.upper(),
-                        tickets=maintenance.tickets_ouverts(conn, equipement_id, role))
+            return dict(equipement_id=equipment_id.upper(),
+                        tickets=maintenance.tickets_ouverts(conn, equipment_id, role))
     except (maintenance.AccesRefuse, identites.IdentiteRefusee, KeyError) as exc:
         return _erreur(exc)
 
 
 @mcp.tool()
-def create_ticket(equipement_id: str, titre: str, description: str, priorite: Priorite,
-                  approval_token: str, cle_idempotence: str, ctx: Context, role: Role = "technicien") -> dict:
+def create_ticket(equipment_id: str, title: str, description: str, approval_token: str, ctx: Context,
+                  priority: Priorite = "normale", idempotency_key: str = "", role: Role = "technicien") -> dict:
     """Crée un ticket de maintenance. Exige le jeton d'approbation délivré après validation humaine.
 
-    Le jeton couvre le contenu exact (équipement, titre, description, priorité) ;
-    la même cle_idempotence renvoie toujours le même ticket.
+    Le jeton couvre le contenu exact (équipement, titre, description, priorité) et l'utilisateur qui a
+    approuvé. Même idempotency_key, même ticket ; sans clé, elle est dérivée du jeton (une relance
+    avec le même jeton renvoie le même ticket au lieu d'en créer un second).
     """
     try:
-        role, demandeur = appelant(ctx, role)
+        role, demandeur, identifiant = appelant(ctx, role)
+        cle = idempotency_key.strip() or "jeton-" + hashlib.sha256(approval_token.encode()).hexdigest()[:32]
         with maintenance.connexion() as conn:
-            ticket = maintenance.creer_ticket(conn, equipement_id, titre, description, priorite,
-                                              approval_token, cle_idempotence, role, demandeur=demandeur)
+            ticket = maintenance.creer_ticket(conn, equipment_id, title, description, priority, approval_token,
+                                              cle, role, demandeur=demandeur, utilisateur=identifiant)
         return dict(ticket=ticket)
     except (maintenance.AccesRefuse, maintenance.JetonInvalide, identites.IdentiteRefusee, KeyError,
             ValueError) as exc:

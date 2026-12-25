@@ -274,12 +274,31 @@ class McpIdentiteTests(outils.BaseTemporaire):
         self.assertEqual(r["equipement_id"], "P-900")
 
     def test_ticket_records_the_authenticated_requester(self):
-        b = dict(equipement_id="P-101", titre="Contrôler l'alignement", description="Vibrations 7,1 mm/s.",
-                 priorite="normale")
-        jeton = maintenance.emettre_jeton(**b, approbateur="Technicien Test")
-        r = serveur_mcp.create_ticket(**b, approval_token=jeton, cle_idempotence="cle-1",
-                                      ctx=self.ctx(self.h_tech), role="technicien")
+        b = dict(equipment_id="P-101", title="Contrôler l'alignement", description="Vibrations 7,1 mm/s.",
+                 priority="normale")
+        jeton = maintenance.emettre_jeton("P-101", b["title"], b["description"], "normale", "Technicien Test",
+                                          utilisateur="tech")
+        r = serveur_mcp.create_ticket(**b, approval_token=jeton, ctx=self.ctx(self.h_tech), role="technicien")
         self.assertEqual((r["ticket"]["cree_par"], r["ticket"]["approuve_par"]), ("Technicien Test", "Technicien Test"))
+        # Sans clé fournie, la clé d'idempotence vient du jeton : une relance renvoie le même ticket.
+        again = serveur_mcp.create_ticket(**b, approval_token=jeton, ctx=self.ctx(self.h_tech))
+        self.assertEqual((again["ticket"]["id"], again["ticket"]["deja_cree"]), (r["ticket"]["id"], True))
+
+    def test_approval_token_is_bound_to_the_approving_user(self):
+        b = dict(equipment_id="P-101", title="Contrôler l'alignement", description="Vibrations 7,1 mm/s.",
+                 priority="normale")
+        jeton = maintenance.emettre_jeton("P-101", b["title"], b["description"], "normale", "Technicien Test",
+                                          utilisateur="tech")
+        r = serveur_mcp.create_ticket(**b, approval_token=jeton, ctx=self.ctx(self.h_resp))
+        self.assertEqual(r["erreur"], "jeton_invalide")
+        self.assertIn("autre utilisateur", r["message"])
+
+    def test_tool_signatures_follow_the_roadmap(self):
+        import asyncio
+        outils_mcp = {t.name: t.inputSchema for t in asyncio.run(serveur_mcp.mcp.list_tools())}
+        self.assertEqual(outils_mcp["get_equipment_history"]["required"], ["equipment_id"])
+        self.assertEqual(outils_mcp["get_open_tickets"]["required"], ["equipment_id"])
+        self.assertEqual(outils_mcp["create_ticket"]["required"], ["equipment_id", "title", "description", "approval_token"])
 
 
 class ApprobationTests(outils.BaseTemporaire):

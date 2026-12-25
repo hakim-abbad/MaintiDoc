@@ -184,16 +184,20 @@ def _deb64(texte):
     return base64.urlsafe_b64decode(texte + "=" * (-len(texte) % 4))
 
 
-def emettre_jeton(equipement_id, titre, description, priorite, approbateur, cle=None, duree=DUREE_JETON, now=None):
+def emettre_jeton(equipement_id, titre, description, priorite, approbateur, cle=None, duree=DUREE_JETON, now=None,
+                  utilisateur=None):
+    """Jeton lié au contenu exact du ticket ET à l'utilisateur qui l'a approuvé (identifiant du compte)."""
     empreinte = hashlib.sha256(contenu_ticket(equipement_id, titre, description, priorite).encode()).hexdigest()
     charge = dict(contenu=empreinte, approbateur=approbateur, exp=int((now or time.time()) + duree),
                   nonce=secrets.token_hex(8))
+    if utilisateur:
+        charge["utilisateur"] = utilisateur
     corps = _b64(json.dumps(charge, sort_keys=True).encode())
     signature = _b64(hmac.new(cle or secret(), corps.encode(), hashlib.sha256).digest())
     return f"{corps}.{signature}"
 
 
-def verifier_jeton(jeton, equipement_id, titre, description, priorite, cle=None, now=None):
+def verifier_jeton(jeton, equipement_id, titre, description, priorite, cle=None, now=None, utilisateur=None):
     """Renvoie l'approbateur si le jeton couvre exactement ce ticket, sinon lève JetonInvalide."""
     try:
         corps, signature = jeton.split(".")
@@ -208,11 +212,14 @@ def verifier_jeton(jeton, equipement_id, titre, description, priorite, cle=None,
     empreinte = hashlib.sha256(contenu_ticket(equipement_id, titre, description, priorite).encode()).hexdigest()
     if not hmac.compare_digest(charge["contenu"], empreinte):
         raise JetonInvalide("Le ticket a été modifié après son approbation")
+    # Un jeton approuvé par un utilisateur ne peut pas servir à un autre (s'il est connu des deux côtés).
+    if utilisateur and charge.get("utilisateur") and charge["utilisateur"] != utilisateur:
+        raise JetonInvalide("Ce jeton d'approbation appartient à un autre utilisateur")
     return charge["approbateur"]
 
 
 def creer_ticket(conn, equipement_id, titre, description, priorite, jeton, cle_idempotence, role,
-                 demandeur="assistant MaintiDoc", cle=None, now=None):
+                 demandeur="assistant MaintiDoc", cle=None, now=None, utilisateur=None):
     """Crée le ticket si le jeton est valide. Idempotent : même clé, même ticket.
 
     Idempotence : si le réseau coupe après la création, le client relance l'appel.
@@ -224,7 +231,7 @@ def creer_ticket(conn, equipement_id, titre, description, priorite, jeton, cle_i
     existant = conn.execute("SELECT * FROM tickets WHERE cle_idempotence = ?", (cle_idempotence,)).fetchone()
     if existant is not None:
         return dict(existant, deja_cree=True)
-    approbateur = verifier_jeton(jeton, eq["id"], titre, description, priorite, cle=cle, now=now)
+    approbateur = verifier_jeton(jeton, eq["id"], titre, description, priorite, cle=cle, now=now, utilisateur=utilisateur)
     empreinte_jeton = hashlib.sha256(jeton.encode()).hexdigest()
     try:
         # Usage unique : un jeton déjà consommé est refusé, même avec une autre clé d'idempotence.

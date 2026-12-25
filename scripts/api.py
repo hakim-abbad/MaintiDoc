@@ -497,13 +497,13 @@ async def outil_maintenance(outil, arguments, compte):
 async def historique(equipement_id: str, compte: Utilisateur, limite: int = 5):
     """Dernières interventions (outil MCP get_equipment_history), selon le rôle du compte."""
     return await outil_maintenance("get_equipment_history",
-                                   dict(equipement_id=equipement_id, limite=min(max(limite, 1), 20)), compte)
+                                   dict(equipment_id=equipement_id, limit=min(max(limite, 1), 20)), compte)
 
 
 @app.get("/maintenance/{equipement_id}/tickets")
 async def tickets(equipement_id: str, compte: Utilisateur):
     """Tickets ouverts (outil MCP get_open_tickets), selon le rôle du compte."""
-    return await outil_maintenance("get_open_tickets", dict(equipement_id=equipement_id), compte)
+    return await outil_maintenance("get_open_tickets", dict(equipment_id=equipement_id), compte)
 
 
 # --- Authentification ---
