@@ -9,7 +9,7 @@ qdrant-client==1.20.0
 fastapi==0.165.1
 uvicorn[standard]==0.54.0
 pydantic==2.14.4
-httpx==0.29.0
+httpx==0.28.1
 # Partie 2 : CLIP, reranker (fine-tuning GPU), MLflow, envoi de photos à l'API
 # torch CUDA : pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu128
 torch==2.11.0
@@ -24,3 +24,9 @@ langgraph==1.3.5
 langgraph-checkpoint-sqlite==3.2.0
 mcp==1.30.0
 langchain-mcp-adapters==0.3.2
+# Étape 4 : identités (JWT), bot Telegram, mesure des ressources, lecture de compose.yaml (tests)
+# python-telegram-bot 22.8 exige httpx < 0.29 : httpx est donc épinglé en 0.28.1.
+PyJWT==2.15.1
+python-telegram-bot==22.8
+psutil==7.2.2
+PyYAML==6.0.5

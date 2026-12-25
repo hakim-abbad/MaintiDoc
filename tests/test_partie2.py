@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import outils  # noqa: E402  (secret, journal et comptes de test)
 import api  # noqa: E402
 import dataset_reranker  # noqa: E402
 import evaluer  # noqa: E402
@@ -95,11 +96,12 @@ class RechercheTests(unittest.TestCase):
         self.assertIsNone(index_qdrant.vecteurs_reutilisables(frag, None))
 
 
-class ApiPartie2Tests(unittest.TestCase):
+class ApiPartie2Tests(outils.BaseTemporaire):
     points = [point("1", texte="Schéma de la roue", type_="figure"),
               point("2", texte="Aligner l'accouplement.")]
 
     def setUp(self):
+        super().setUp()
         for p in self.points:
             p.payload.update(fichier="pompes/a.pdf", image="extraits/x.png" if p.payload["type"] == "figure" else None)
 
@@ -120,7 +122,7 @@ class ApiPartie2Tests(unittest.TestCase):
         self.assertEqual((r.reponse, r.sources), ("Quel modèle de pompe ?", []))
 
     def test_photo_route_validates_type_and_asks_when_ambiguous(self):
-        client = TestClient(api.app)
+        client = TestClient(api.app, headers=self.h_tech)
         r = client.post("/question/photo", data={"question": "Que signifie ce voyant ?"},
                         files={"photo": ("a.txt", b"texte", "text/plain")})
         self.assertEqual(r.status_code, 415)
@@ -137,21 +139,23 @@ class ApiPartie2Tests(unittest.TestCase):
         analyse = vlm.AnalysePhoto(description="Voyant orange", requete_recherche="voyant orange défaut", ambigu=False)
         with patch.object(api, "analyser_photo", return_value=analyse), \
              patch.object(api, "rechercher", return_value=[]) as cherche:
-            r = TestClient(api.app).post("/question/photo", data={"question": "Ce voyant ?", "role": "responsable"},
-                                         files={"photo": ("a.jpg", b"jpeg", "image/jpeg")})
+            # Le rôle vient du jeton (responsable), pas du champ envoyé par le client.
+            r = TestClient(api.app, headers=self.h_resp).post(
+                "/question/photo", data={"question": "Ce voyant ?", "role": "technicien"},
+                files={"photo": ("a.jpg", b"jpeg", "image/jpeg")})
         self.assertEqual(r.json()["reponse"], api.JE_NE_SAIS_PAS)
         args, kwargs = cherche.call_args
         self.assertIn("voyant orange défaut", args[0])
         self.assertEqual((args[2], kwargs["image"]), ("responsable", b"jpeg"))
 
-    def test_figures_route_needs_text_or_photo_and_rejects_unknown_role(self):
-        client = TestClient(api.app)
+    def test_figures_route_needs_text_or_photo_and_authentication(self):
+        self.assertEqual(TestClient(api.app).post("/figures", data={"texte": "roue"}).status_code, 401)
+        client = TestClient(api.app, headers=self.h_tech)
         self.assertEqual(client.post("/figures", data={}).status_code, 422)
-        self.assertEqual(client.post("/figures", data={"texte": "roue", "role": "admin"}).status_code, 422)
 
 
 class StreamlitTests(unittest.TestCase):
-    def test_app_calls_api_with_role_and_family(self):
+    def test_app_requires_login_then_sends_token_and_family(self):
         from streamlit.testing.v1 import AppTest
 
         reponse = dict(reponse="Ouvrir la purge (a.pdf, p. 3)", confiance="haute", besoin_clarification=False,
@@ -163,15 +167,21 @@ class StreamlitTests(unittest.TestCase):
             client.return_value.__enter__.return_value.post.return_value = MagicMock(
                 status_code=200, json=MagicMock(return_value=reponse))
             app = AppTest.from_file(str(ROOT / "scripts" / "app.py"), default_timeout=60).run()
+            self.assertEqual(len(app.text_area), 0)          # pas de question sans connexion
+            self.assertEqual(app.sidebar.text_input[0].label, "Identifiant")
+            app.session_state["jeton"] = "jeton-de-test"
+            app.session_state["compte"] = dict(identifiant="resp", nom="Resp", role="responsable")
+            app.run()
             app.selectbox[0].set_value("compresseurs")
-            app.selectbox[1].set_value("responsable")
             app.text_area[0].set_value("Comment purger le réservoir ?")
             app.button[0].click().run()
             self.assertFalse(app.exception)
             route, = client.return_value.__enter__.return_value.post.call_args.args
             corps = client.return_value.__enter__.return_value.post.call_args.kwargs["json"]
+            entetes = client.call_args.kwargs["headers"]
         self.assertEqual(route, "/question")
-        self.assertEqual((corps["famille"], corps["role"]), ("compresseurs", "responsable"))
+        self.assertEqual(corps, dict(question="Comment purger le réservoir ?", famille="compresseurs"))
+        self.assertEqual(entetes["Authorization"], "Bearer jeton-de-test")  # le rôle vient du jeton
         self.assertIn("Ouvrir la purge", app.markdown[-1].value if app.markdown else "")
 
 

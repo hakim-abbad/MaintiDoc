@@ -122,9 +122,9 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(api.assembler(sortie, self.points).reponse, api.JE_NE_SAIS_PAS)
 
     def test_request_validation(self):
-        self.assertEqual(api.Question(question="Comment purger ?").role, "technicien")
-        with self.assertRaises(ValidationError):
-            api.Question(question="Comment purger ?", role="admin")
+        # Étape 4 : le rôle ne fait plus partie de la question (il vient du compte) ;
+        # un champ « role » envoyé par le client est ignoré.
+        self.assertNotIn("role", api.Question(question="Comment purger ?", role="responsable").model_dump())
         with self.assertRaises(ValidationError):
             api.Question(question="Comment purger ?", famille="turbines")
 

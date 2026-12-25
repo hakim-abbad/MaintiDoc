@@ -5,8 +5,12 @@ Lancer d'abord l'API (voir scripts/api.py), puis :
 
 Pourquoi passer par l'API au lieu d'appeler directement Qdrant et Ollama ?
 Les droits (rôle), la recherche et la génération sont appliqués à un seul endroit,
-côté serveur : l'interface ne fait qu'afficher. Le futur bot Telegram/Discord
-réutilisera exactement les mêmes routes.
+côté serveur : l'interface ne fait qu'afficher. Le bot Telegram réutilise exactement
+les mêmes routes.
+
+Étape 4 : l'utilisateur se connecte (identifiant + mot de passe) ; l'interface garde
+le jeton de session et l'envoie à chaque requête. Le rôle n'est plus choisi dans
+l'interface : il est lu sur le compte, côté serveur.
 """
 import os
 
@@ -17,14 +21,26 @@ API = os.getenv("MAINTIDOC_API", "http://127.0.0.1:8000")
 BADGES = {"haute": "🟢 confiance haute", "moyenne": "🟠 confiance moyenne", "faible": "🔴 confiance faible"}
 
 
-def appeler(route, **kwargs):
-    with httpx.Client(base_url=API, timeout=600, trust_env=False) as client:
-        reponse = client.post(route, **kwargs)
+def appeler(route, methode="post", **kwargs):
+    entetes = {"Authorization": f"Bearer {st.session_state.jeton}"} if st.session_state.get("jeton") else {}
+    with httpx.Client(base_url=API, timeout=600, trust_env=False, headers=entetes) as client:
+        reponse = getattr(client, methode)(route, **kwargs)
+    if reponse.status_code == 401 and route != "/auth/connexion":
+        st.session_state.pop("jeton", None)  # session expirée : retour à l'écran de connexion
     if reponse.status_code >= 400:
         detail = reponse.json().get("detail", reponse.text) if reponse.headers.get(
             "content-type", "").startswith("application/json") else reponse.text
         raise RuntimeError(f"{reponse.status_code} : {detail}")
     return reponse.json()
+
+
+@st.cache_data(max_entries=200)
+def image_api(chemin):
+    """Télécharge la figure côté serveur Streamlit : dans Docker, le navigateur ne peut pas
+    joindre l'adresse interne de l'API (http://api:8000), seul Streamlit le peut."""
+    reponse = httpx.get(f"{API}/{chemin}", timeout=30, trust_env=False)
+    reponse.raise_for_status()
+    return reponse.content
 
 
 def afficher_reponse(resultat):
@@ -48,7 +64,7 @@ def afficher_reponse(resultat):
         for s in resultat["sources"]:
             with st.expander(f"{s['fichier']} — page {s['page']} ({s['type']})"):
                 if s.get("image"):
-                    st.image(f"{API}/{s['image']}")
+                    st.image(image_api(s["image"]))
                 st.text(s["extrait"])
 
 
@@ -57,14 +73,41 @@ st.title("MaintiDoc")
 st.write("Questions sur les manuels de pompes et de compresseurs, avec photo de terrain si besoin.")
 
 with st.sidebar:
+    if not st.session_state.get("jeton"):
+        with st.form("connexion"):
+            st.subheader("Connexion")
+            identifiant = st.text_input("Identifiant")
+            mot_de_passe = st.text_input("Mot de passe", type="password")
+            if st.form_submit_button("Se connecter", type="primary"):
+                try:
+                    session = appeler("/auth/connexion", json=dict(identifiant=identifiant, mot_de_passe=mot_de_passe))
+                    st.session_state.jeton, st.session_state.compte = session["jeton"], session["utilisateur"]
+                    st.rerun()
+                except (RuntimeError, httpx.HTTPError) as exc:
+                    st.error(f"Connexion refusée : {exc}")
+    else:
+        compte = st.session_state.compte
+        st.success(f"Connecté : {compte['nom']} ({compte['role']})")
+        if st.button("Code pour le bot Telegram"):
+            try:
+                st.info(appeler("/auth/code-liaison")["consigne"] + " (valable 10 minutes)")
+            except (RuntimeError, httpx.HTTPError) as exc:
+                st.error(str(exc))
+        if st.button("Se déconnecter"):
+            for cle in ("jeton", "compte", "resultat", "agent"):
+                st.session_state.pop(cle, None)
+            st.rerun()
     famille = st.selectbox("Famille d'équipement", ["toutes", "pompes", "compresseurs"])
-    role = st.selectbox("Rôle", ["technicien", "responsable"])
     try:
         etat = httpx.get(f"{API}/sante", timeout=5, trust_env=False).json()
         st.success(f"API joignable : {etat['qdrant']} fragments indexés") if etat["ok"] else st.error(str(etat))
     except httpx.HTTPError:
         st.error(f"API injoignable sur {API}. Lancez uvicorn (voir README).")
 famille = None if famille == "toutes" else famille
+
+if not st.session_state.get("jeton"):
+    st.info("Connectez-vous dans le panneau de gauche pour interroger MaintiDoc.")
+    st.stop()
 
 onglet_question, onglet_agent, onglet_figures = st.tabs(["Question", "Agent : historique et tickets", "Recherche de figures"])
 
@@ -81,11 +124,11 @@ with onglet_question:
             try:
                 with st.spinner("Analyse de la photo, recherche et rédaction…" if photo else "Recherche et rédaction…"):
                     if photo:
-                        donnees = {"question": question, "role": role, **({"famille": famille} if famille else {})}
+                        donnees = {"question": question, **({"famille": famille} if famille else {})}
                         resultat = appeler("/question/photo", data=donnees,
                                            files={"photo": (photo.name, photo.getvalue(), photo.type)})
                     else:
-                        resultat = appeler("/question", json=dict(question=question, famille=famille, role=role))
+                        resultat = appeler("/question", json=dict(question=question, famille=famille))
                 st.session_state.resultat = resultat
             except (RuntimeError, httpx.HTTPError) as exc:
                 st.error(f"Échec de la requête : {exc}")
@@ -98,7 +141,7 @@ with onglet_figures:
         photo_figure = st.file_uploader("ou comparez une photo", type=["png", "jpg", "jpeg", "webp"], key="photo_figure")
         chercher = st.form_submit_button("Chercher les figures")
     if chercher:
-        donnees = {"role": role, **({"texte": texte} if texte.strip() else {}), **({"famille": famille} if famille else {})}
+        donnees = {**({"texte": texte} if texte.strip() else {}), **({"famille": famille} if famille else {})}
         fichiers = {"photo": (photo_figure.name, photo_figure.getvalue(), photo_figure.type)} if photo_figure else None
         try:
             figures = appeler("/figures", data=donnees, files=fichiers)
@@ -108,7 +151,7 @@ with onglet_figures:
         colonnes = st.columns(3)
         for i, f in enumerate(figures):
             with colonnes[i % 3]:
-                st.image(f"{API}/{f['image']}", caption=f"{f['fichier']} p.{f['page']}")
+                st.image(image_api(f["image"]), caption=f"{f['fichier']} p.{f['page']}")
                 st.caption(f["description"][:200])
 
 
@@ -136,14 +179,15 @@ def afficher_agent(r):
         st.write(b["description"])
         if r["tickets_ouverts"]:
             st.caption("Tickets déjà ouverts : " + " ; ".join(f"n°{t['id']} {t['titre']}" for t in r["tickets_ouverts"]))
-        approbateur = st.text_input("Votre nom (approbateur)", key="approbateur")
+        st.caption(f"Empreinte du brouillon : {r['empreinte']} — vous approuvez ce contenu exact, "
+                   f"en tant que {st.session_state.compte['nom']}.")
         commentaire = st.text_input("Commentaire (facultatif)", key="commentaire")
         col1, col2 = st.columns(2)
         for colonne, libelle, valeur in ((col1, "Approuver et créer le ticket", True), (col2, "Refuser", False)):
-            if colonne.button(libelle, type="primary" if valeur else "secondary", disabled=len(approbateur.strip()) < 2):
+            if colonne.button(libelle, type="primary" if valeur else "secondary"):
                 try:
                     st.session_state.agent = appeler(f"/agent/{r['thread_id']}/decision", json=dict(
-                        approuve=valeur, approbateur=approbateur, commentaire=commentaire))
+                        approuve=valeur, empreinte=r["empreinte"], commentaire=commentaire))
                     st.rerun()
                 except (RuntimeError, httpx.HTTPError) as exc:
                     st.error(f"Échec : {exc}")
@@ -163,7 +207,7 @@ with onglet_agent:
         photo_agent = st.file_uploader("Photo (facultative)", type=["png", "jpg", "jpeg", "webp"], key="photo_agent")
         lancer = st.form_submit_button("Envoyer à l'agent", type="primary")
     if lancer and len(message.strip()) >= 3:
-        donnees = {"message": message, "role": role, **({"famille": famille} if famille else {})}
+        donnees = {"message": message, **({"famille": famille} if famille else {})}
         fichiers = {"photo": (photo_agent.name, photo_agent.getvalue(), photo_agent.type)} if photo_agent else None
         try:
             with st.spinner("L'agent travaille : plan, manuels, historique…"):

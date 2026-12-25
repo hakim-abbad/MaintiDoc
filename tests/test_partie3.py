@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-os.environ["MAINTIDOC_SECRET"] = "secret-de-test"
+import outils  # noqa: E402  (secret, journal et comptes de test)
 
 from fastapi.testclient import TestClient  # noqa: E402
 from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
@@ -31,16 +31,7 @@ DOC_OK = dict(reponse="Contrôler l'alignement (pompes/goulds_3196_i_frame_en.pd
               besoin_clarification=False)
 
 
-class BaseTemporaire(unittest.TestCase):
-    """Chaque test travaille sur une base SQLite neuve."""
-    def setUp(self):
-        self.dossier = tempfile.TemporaryDirectory()
-        self.ancienne_base = maintenance.BASE
-        maintenance.BASE = Path(self.dossier.name) / "m.db"
-
-    def tearDown(self):
-        maintenance.BASE = self.ancienne_base
-        self.dossier.cleanup()
+BaseTemporaire = outils.BaseTemporaire
 
 
 class Faux:
@@ -251,7 +242,7 @@ class ApiAgentTests(BaseTemporaire):
         api.GRAPHE = None
         self.faux = Faux(plan=graphe.Plan(documentation=True, historique=True, ticket=True))
         api.DEPENDANCES = self.faux.deps()
-        self.client = TestClient(api.app)  # sans « with » : checkpointer en mémoire
+        self.client = TestClient(api.app, headers=self.h_tech)  # sans « with » : checkpointer en mémoire
 
     def tearDown(self):
         api.DEPENDANCES = None
@@ -262,12 +253,13 @@ class ApiAgentTests(BaseTemporaire):
         r = self.client.post("/agent", data=dict(message="Vibrations P-101, prépare un ticket")).json()
         self.assertEqual(r["statut"], "approbation_requise")
         self.assertEqual(r["brouillon"]["equipement_id"], "P-101")
-        d = self.client.post(f"/agent/{r['thread_id']}/decision", json=dict(approuve=True, approbateur="hakim")).json()
+        d = self.client.post(f"/agent/{r['thread_id']}/decision",
+                             json=dict(approuve=True, empreinte=r["empreinte"])).json()
         self.assertEqual(d["statut"], "termine")
         self.assertEqual(d["ticket"]["equipement_id"], "P-101")
         self.assertEqual(d["budgets"]["appels_mcp"], "3/3")
         # Une deuxième décision sur la même conversation est refusée (plus rien en attente).
-        again = self.client.post(f"/agent/{r['thread_id']}/decision", json=dict(approuve=True, approbateur="hakim"))
+        again = self.client.post(f"/agent/{r['thread_id']}/decision", json=dict(approuve=True))
         self.assertEqual(again.status_code, 409)
 
 
