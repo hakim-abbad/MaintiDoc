@@ -34,3 +34,5 @@ data/corpus/**/*.pdf
 # Étape 4 : journal des requêtes, comptes (dans maintenance.db) et résultats bruts du banc.
 /data/journal.jsonl
 /evaluation/resultats/*.jsonl
+/entrainement/questions_cache_plus.jsonl
+/entrainement/candidats/

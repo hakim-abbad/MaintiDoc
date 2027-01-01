@@ -14,6 +14,14 @@ Les questions générées sont mises en cache : relancer le script reprend où i
 Sortie : entrainement/train.jsonl, val.jsonl, test.jsonl, decoupage.json
 
     .\\.venv\\Scripts\\python.exe scripts\\dataset_reranker.py --fragments 330
+
+Deuxième passe (--completer-train N) : le cours de fine-tuning rappelle que la quantité et la
+qualité des exemples comptent plus que les réglages. On ajoute N fragments pris UNIQUEMENT dans
+les manuels d'entraînement (decoupage.json est relu, pas recalculé), jamais utilisés jusqu'ici.
+val.jsonl et test.jsonl ne sont pas réécrits : le jeu de mesure reste exactement le même.
+Sortie : entrainement/train_plus.jsonl
+
+    python scripts/dataset_reranker.py --completer-train 400
 """
 import argparse
 import hashlib
@@ -118,9 +126,63 @@ def lire_fragments(client):
             return fragments
 
 
+def completer_train(args, client):
+    """Nouvelles questions sur les seuls manuels d'entraînement ; val et test restent intacts."""
+    jeux = json.loads((SORTIE / "decoupage.json").read_text(encoding="utf-8"))
+    deja = {json.loads(l)["positif_id"] for nom in ("train", "val", "test")
+            for l in (SORTIE / f"{nom}.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()}
+    par_doc = defaultdict(list)
+    for f in lire_fragments(client):
+        if jeux.get(f["doc_id"]) == "train" and f["id"] not in deja:
+            par_doc[f["doc_id"]].append(f)
+    choisis = echantillonner(dict(sorted(par_doc.items())), args.completer_train, random.Random(1))
+    print(f"{len(choisis)} nouveaux fragments dans {len(par_doc)} manuels d'entraînement")
+    cache_path = SORTIE / "questions_cache_plus.jsonl"
+    cache = {}
+    if cache_path.exists():
+        for ligne in cache_path.read_text(encoding="utf-8").splitlines():
+            item = json.loads(ligne)
+            cache[item["id"]] = item["questions"]
+    lignes = []
+    with httpx.Client(timeout=600, trust_env=False) as http:
+        for i, frag in enumerate(choisis, 1):
+            if frag["id"] in cache:
+                continue
+            try:
+                cache[frag["id"]] = generer(http, frag, args.questions, args.generateur)
+            except (ValueError, httpx.HTTPError) as exc:
+                print(f"  fragment ignoré ({exc})")
+                continue
+            with cache_path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(dict(id=frag["id"], questions=cache[frag["id"]], generateur=args.generateur),
+                                   ensure_ascii=False) + "\n")
+            if i % 50 == 0:
+                print(f"questions : {i}/{len(choisis)} fragments", flush=True)
+        for frag in choisis:
+            for question in cache.get(frag["id"], []):
+                candidats = rechercher(question, k=30, reranker_mode="aucun", avec_clip=False, http=http)
+                negatifs = negatifs_difficiles(candidats, frag, args.negatifs)
+                if not negatifs:
+                    continue
+                rang = next((r for r, p in enumerate(candidats, 1) if str(p.id) == frag["id"]), None)
+                lignes.append(dict(
+                    question=question, positif=texte_reranker(frag), positif_id=frag["id"],
+                    negatifs=[texte_reranker(p.payload) for p in negatifs],
+                    negatifs_ids=[str(p.id) for p in negatifs], rang_positif_hybride=rang,
+                    doc_id=frag["doc_id"], famille=frag["famille"], page=frag["page"], type=frag["type"],
+                    split="train"))
+    random.Random(1).shuffle(lignes)
+    with (SORTIE / "train_plus.jsonl").open("w", encoding="utf-8") as f:
+        for l in lignes:
+            f.write(json.dumps(l, ensure_ascii=False) + "\n")
+    print(f"train_plus : {len(lignes)} questions sur {len({l['doc_id'] for l in lignes})} manuels d'entraînement")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fragments", type=int, default=330, help="nombre de fragments sources")
+    parser.add_argument("--completer-train", type=int, default=0, metavar="N",
+                        help="ajouter N fragments des manuels d'entraînement (train_plus.jsonl), sans toucher val/test")
     parser.add_argument("--questions", type=int, default=2, help="questions par fragment")
     parser.add_argument("--negatifs", type=int, default=2, help="négatifs difficiles par question")
     parser.add_argument("--generateur", default=GENERATEUR, help="modèle Ollama qui écrit les questions")
@@ -128,6 +190,9 @@ def main():
     SORTIE.mkdir(exist_ok=True)
     rng = random.Random(0)
     client = client_qdrant()
+    if args.completer_train:
+        completer_train(args, client)
+        return
     fragments = lire_fragments(client)
     par_doc = defaultdict(list)
     for f in fragments:
