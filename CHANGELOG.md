@@ -1,5 +1,12 @@
 # Historique des versions de MaintiDoc
 
+## V4.1 : reranker adapté, version 2 (01/01/2027)
+
+- Méthode du cours « Fine Tuning des LLMs » : ligne de base, validation identique au test (30 candidats),
+  arrêt précoce, LoRA (r=16) contre fine-tuning complet, perte par liste (LambdaLoss), test lu une seule fois.
+- 796 questions d'entraînement de plus (`train_plus.jsonl`), négatifs « cousins » (`candidats_reranker.py`).
+- Test (160 questions, 7 manuels jamais vus) : nDCG@5 0,451 → 0,503, IC 95 % [+0,017 ; +0,089].
+
 ## V4 : solution intégrée (étape 4, semaines 5-6)
 
 - Comptes avec rôle, mots de passe PBKDF2 et sessions JWT ; le rôle vient du compte, côté serveur.

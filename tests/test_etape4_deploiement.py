@@ -100,7 +100,6 @@ class VersionRerankerTests(unittest.TestCase):
     def test_fine_tuned_reranker_gets_a_versioned_card(self):
         import tempfile
         from pathlib import Path
-        from types import SimpleNamespace
         from unittest.mock import patch
         import finetune_reranker
         with tempfile.TemporaryDirectory() as d:
@@ -110,13 +109,16 @@ class VersionRerankerTests(unittest.TestCase):
             (racine / "entrainement").mkdir(parents=True)
             for n in ("train", "val", "test"):
                 (racine / "entrainement" / f"{n}.jsonl").write_text(n, encoding="utf-8")
-            args = SimpleNamespace(epochs=3, lr=2e-5, batch=32, max_length=512)
+            bilan = dict(choix=dict(config=dict(nom="lora-liste-1e-4", adaptateur="lora", perte="liste", lr=1e-4),
+                                    graine=1, epoque=1, val={"nDCG@5": 0.40, "MRR@10": 0.38}),
+                         validation_origine={"nDCG@5": 0.32}, test={}, ecarts_test={})
             with patch.object(finetune_reranker, "RERANKER_ADAPTE", modele), patch.object(finetune_reranker, "ROOT", racine), \
-                 patch.object(api, "RERANKER_ADAPTE", modele):
-                fiche = finetune_reranker.versionner(args, {"ndcg@10": 0.5}, {"ndcg@10": 0.6}, "run-1")
+                 patch.object(finetune_reranker, "SORTIE", racine / "entrainement"), patch.object(api, "RERANKER_ADAPTE", modele):
+                fiche = finetune_reranker.versionner(bilan)
                 self.assertEqual(api.version_reranker()["version"], fiche["version"])
             self.assertEqual(len(fiche["version"]), 12)
-            self.assertEqual(fiche["hyperparametres"]["max_length"], 512)
+            self.assertEqual(fiche["hyperparametres"]["longueur"], 384)
+            self.assertEqual(set(fiche["donnees"]), {"train", "val", "test"})
             self.assertTrue((racine / "modeles" / "reranker-maintidoc.json").exists())
 
 

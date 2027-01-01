@@ -31,9 +31,9 @@ Correspondance entre les livrables de la feuille de route (Pr. M. Youssfi) et le
 |---|---|
 | L2.1 Module d'analyse d'images avec VLM | `scripts/vlm.py` (Qwen2.5-VL, sortie `AnalysePhoto`, clarification si ambiguë) |
 | L2.2 Pipeline RAG multimodal | `scripts/clip_multilingue.py`, `scripts/index_qdrant.py`, `POST /question/photo`, `POST /figures` |
-| L2.3 Jeu de données d'adaptation | `scripts/dataset_reranker.py`, `entrainement/*.jsonl` (1 330 triplets, 665 questions, découpage par document) |
-| L2.4 Reranker adapté et versionné | `scripts/finetune_reranker.py` ; fiche de version `modeles/reranker-maintidoc.json` (empreinte des poids, des données, essai MLflow), affichée par `GET /version` |
-| L2.5 Rapport comparatif des métriques | `resultats/evaluation_test.md` (sans reranker, reranker initial, reranker adapté : nDCG@5, MRR@10) |
+| L2.3 Jeu de données d'adaptation | `scripts/dataset_reranker.py`, `entrainement/*.jsonl` (665 questions de décembre, découpage par document, plus 796 questions d'entraînement dans `train_plus.jsonl`) ; `scripts/candidats_reranker.py` (30 candidats figés par question, négatifs cousins) |
+| L2.4 Reranker adapté et versionné | `scripts/finetune_reranker.py` (v2 : LoRA, perte par liste, choix sur la validation) ; fiche de version `modeles/reranker-maintidoc.json` (empreinte des poids et des données, hyperparamètres, métriques), affichée par `GET /version` |
+| L2.5 Rapport comparatif des métriques | `resultats/evaluation_test.md` et `resultats/reranker_v2.md` (sans reranker, reranker initial, reranker adapté : nDCG@5, MRR@10, intervalle de confiance, courbes) |
 | L2.6 Application V2 texte + photographie | Streamlit (onglet Question avec photo), `POST /question/photo` |
 
 ## Étape 3 : orchestration agentique et MCP (V3)

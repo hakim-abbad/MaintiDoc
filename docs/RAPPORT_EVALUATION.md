@@ -23,15 +23,38 @@ La qualité documentaire est correcte, mais elle reste le point à travailler, s
 
 ## 2. Recherche documentaire (étape 2, jeu de test de 160 questions sur 7 manuels jamais vus)
 
+Mesure refaite le 01/01/2027 sur Colab T4, avec le reranker adapté version 2 (`scripts/finetune_reranker.py`,
+méthode tirée du cours « Fine Tuning des LLMs »). Les trois variantes reclassent exactement les mêmes
+30 candidats par question. Détail complet : `resultats/reranker_v2.md`.
+
 | Variante | nDCG@5 | MRR@10 | Recall@30 |
 |---|---|---|---|
-| Hybride sans reranker (RRF) | 0,353 | 0,319 | 0,625 |
-| Reranker d'origine (mMiniLM) | **0,447** | **0,416** | 0,625 |
-| Reranker adapté (3 époques, 512 jetons) | 0,437 | 0,404 | 0,625 |
+| Hybride sans reranker (RRF) | 0,363 | 0,328 | 0,625 |
+| Reranker d'origine (mMiniLM) | 0,451 | 0,419 | 0,625 |
+| **Reranker adapté v2 (LoRA, perte par liste)** | **0,503** | **0,475** | 0,625 |
 
-Le reranker améliore nettement le classement (+27 % de nDCG@5). La version adaptée n'apporte pas de gain sur
-ces documents jamais vus : elle reste un peu en dessous de l'original. C'est pourquoi le mode par défaut est
-« auto », et pourquoi l'adaptation est reprise à la fin du projet.
+Gain de l'adapté sur l'origine : **+0,052 de nDCG@5**, intervalle de confiance à 95 % [+0,017 ; +0,089]
+(bootstrap apparié sur les 160 questions), et +0,056 de MRR@10 [+0,018 ; +0,096]. Le gain reste positif
+dans 99,8 % des tirages : il est peu probable qu'il soit dû au hasard, mais sa taille exacte reste incertaine
+avec si peu de questions. Le premier résultat vient d'un manuel « cousin » (même fabricant, autre manuel)
+pour 8 questions au lieu de 15.
+
+Comment ce chiffre a été obtenu, sans toucher au test :
+- 796 nouvelles questions écrites sur les seuls manuels d'entraînement (1 199 au total) ; la validation
+  (102 questions, 5 manuels) et le test sont ceux de décembre, inchangés (empreintes dans `modeles/reranker-maintidoc.json`).
+- 7 négatifs par question pris parmi les 30 candidats réels, dont jusqu'à 3 « cousins ».
+- 12 essais (complet ou LoRA, perte binaire ou par liste, 2 graines, 3 époques), tous choisis et arrêtés sur
+  la validation : le modèle d'origine y fait 0,323, les 12 essais entre 0,384 et 0,405. Le test n'a été lu
+  qu'une fois, pour le modèle retenu (LoRA r=16, lr 1e-4, perte LambdaLoss, 1 époque).
+- `evaluer.py`, qui refait la recherche dans Qdrant, retrouve les mêmes chiffres que la mesure sur candidats figés.
+
+La version 1 (3 époques, 512 jetons, 2 négatifs, choix de l'époque sur un classement parmi 2 passages
+seulement) faisait 0,437, sous l'original. Les chiffres de décembre (0,353 et 0,447) diffèrent un peu de
+ceux d'aujourd'hui pour les deux premières lignes ; la cause exacte n'est pas établie (ex æquo dans la
+fusion RRF, probablement). La comparaison ci-dessus reste juste, car les variantes sont mesurées ensemble.
+
+Le Recall@30 de 0,625 ne bouge pas : dans 37,5 % des questions, le bon passage n'est pas dans les 30
+candidats, et aucun reranker ne peut le remonter. C'est maintenant la première limite de la recherche.
 
 ## 3. Banc de 150 scénarios (étape 4)
 
@@ -67,7 +90,8 @@ Ressources sur le T4 pendant le banc : CPU 70 % en moyenne, RAM 8,7 Go (max 13,3
    (règle dans `api.assembler`, pas dans le prompt).
 2. Filtrer la recherche par fabricant ou modèle quand la question ou la photo le mentionne.
 3. Photo : faire décrire la plaque signalétique et le texte visible par le VLM avant la recherche.
-4. Reprendre l'adaptation du reranker avec des exemples négatifs « cousins » (mêmes familles de manuels).
+4. Reranker : fait le 01/01/2027 (version 2, +0,052 de nDCG@5). La suite est d'augmenter le Recall@30
+   (plus de candidats, ou adapter aussi l'encodeur dense), qui plafonne désormais le classement.
 
 ## 6. Comment reproduire
 

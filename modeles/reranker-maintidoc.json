@@ -1,0 +1,65 @@
+{
+  "version": "5b6163fe7602",
+  "modele_base": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1",
+  "poids": "model.safetensors",
+  "sha256_poids": "5b6163fe760298ff49999fe6a7b76ccd1c5c4b01571bdcf66aaab05f850c7c5b",
+  "cree_le": "2027-01-01T15:52:39+0000",
+  "retenu": true,
+  "donnees": {
+    "train": "6e5e66afc55e",
+    "train_plus": "b4081b01b2c1",
+    "val": "06882b51dedf",
+    "test": "d27b8075a5b8"
+  },
+  "hyperparametres": {
+    "nom": "lora-liste-1e-4",
+    "adaptateur": "lora",
+    "perte": "liste",
+    "lr": 0.0001,
+    "graine": 1,
+    "epoque": 1,
+    "longueur": 384
+  },
+  "validation": {
+    "origine": {
+      "nDCG@5": 0.32315822379545533,
+      "MRR@10": 0.306271397447868,
+      "Recall@30": 0.5392156862745098
+    },
+    "adapte": {
+      "nDCG@5": 0.4054632378784102,
+      "MRR@10": 0.3838352007469655
+    }
+  },
+  "test": {
+    "sans reranker (RRF)": {
+      "nDCG@5": 0.36400000136427146,
+      "MRR@10": 0.33208333333333334,
+      "Recall@30": 0.625
+    },
+    "reranker d'origine": {
+      "nDCG@5": 0.45101849778796915,
+      "MRR@10": 0.4189409722222222,
+      "Recall@30": 0.625
+    },
+    "reranker adapté v2": {
+      "nDCG@5": 0.5027515838361343,
+      "MRR@10": 0.4749553571428572,
+      "Recall@30": 0.625
+    }
+  },
+  "ecarts_test": {
+    "nDCG@5": [
+      0.05173308604816518,
+      0.016813673531086384,
+      0.08887723707531928,
+      0.0017
+    ],
+    "MRR@10": [
+      0.056014384920634916,
+      0.01825396825396825,
+      0.09555555555555556,
+      0.0019
+    ]
+  }
+}
