@@ -8,7 +8,7 @@ Exemple de demande : « Voici une photo du panneau de commande. Que signifie ce
 
 [![Démo de MaintiDoc](docs/demo/demo_maintidoc.gif)](docs/demo/demo_maintidoc.mp4)
 
-Aperçu accéléré 6 fois ci-dessus. Vidéo complète à vitesse réelle (3 min 18, application lancée en local sur un PC portable avec une RTX 3050 de 4 Go) : [docs/demo/demo_maintidoc.mp4](docs/demo/demo_maintidoc.mp4). On y voit la connexion, une question sur un manuel, l'agent (historique, brouillon de ticket, approbation, accès refusé) et la recherche de figures.
+Aperçu accéléré 6 fois ci-dessus. Vidéo complète (3 min 40, partie Streamlit à vitesse réelle, application lancée en local sur un PC portable avec une RTX 3050 de 4 Go) : [docs/demo/demo_maintidoc.mp4](docs/demo/demo_maintidoc.mp4). On y voit la connexion, une question sur un manuel, l'agent (historique, brouillon de ticket, approbation, accès refusé) et la recherche de figures, puis le bot Telegram sur téléphone (liaison du compte, question avec photo, historique de P-101).
 
 | | |
 |---|---|
@@ -16,6 +16,12 @@ Aperçu accéléré 6 fois ci-dessus. Vidéo complète à vitesse réelle (3 min
 | ![Question](docs/demo/03_question_manuel.png) Question sur un manuel, réponse sourcée | ![Historique](docs/demo/04_agent_historique_P-101.png) Agent : historique de P-101 (serveur MCP) |
 | ![Brouillon](docs/demo/05_agent_brouillon_ticket.png) Agent : brouillon de ticket à approuver | ![Ticket créé](docs/demo/06_agent_ticket_cree.png) Ticket créé après approbation |
 | ![Accès refusé](docs/demo/07_agent_acces_refuse_P-900.png) P-900 refusé au rôle technicien | ![Figures](docs/demo/08_recherche_figures.png) Recherche de figures (CLIP) |
+
+Bot Telegram (captures prises sur téléphone ; le code de liaison est masqué) :
+
+| | | |
+|---|---|---|
+| ![Liaison](docs/demo/09_telegram_liaison_commandes.png) Compte lié et commandes | ![Photo](docs/demo/10_telegram_question_photo.png) Question avec une photo de pompe | ![Historique](docs/demo/11_telegram_historique_P-101.png) /history P-101 via le serveur MCP |
 
 ## Installation
 
