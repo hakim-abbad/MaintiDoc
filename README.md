@@ -4,6 +4,17 @@ MaintiDoc est un projet de cours autour d'un assistant pour les techniciens de m
 
 Exemple de demande : « Voici une photo du panneau de commande. Que signifie ce voyant orange ? Consulte les dernières interventions et prépare un ticket si nécessaire. »
 
+## Démonstration
+
+Vidéo de la démo (3 min 18, vitesse réelle, application lancée en local sur un PC portable avec une RTX 3050 de 4 Go) : [docs/demo/demo_maintidoc.mp4](docs/demo/demo_maintidoc.mp4). On y voit la connexion, une question sur un manuel, l'agent (historique, brouillon de ticket, approbation, accès refusé) et la recherche de figures.
+
+| | |
+|---|---|
+| ![Connexion](docs/demo/01_connexion.png) Connexion | ![Accueil](docs/demo/02_accueil.png) Accueil après connexion (rôle technicien) |
+| ![Question](docs/demo/03_question_manuel.png) Question sur un manuel, réponse sourcée | ![Historique](docs/demo/04_agent_historique_P-101.png) Agent : historique de P-101 (serveur MCP) |
+| ![Brouillon](docs/demo/05_agent_brouillon_ticket.png) Agent : brouillon de ticket à approuver | ![Ticket créé](docs/demo/06_agent_ticket_cree.png) Ticket créé après approbation |
+| ![Accès refusé](docs/demo/07_agent_acces_refuse_P-900.png) P-900 refusé au rôle technicien | ![Figures](docs/demo/08_recherche_figures.png) Recherche de figures (CLIP) |
+
 ## Installation
 
 Prévoir Python 3.12, Docker et Ollama. Depuis la racine du projet, dans PowerShell :
