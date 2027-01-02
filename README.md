@@ -6,7 +6,9 @@ Exemple de demande : « Voici une photo du panneau de commande. Que signifie ce
 
 ## Démonstration
 
-Vidéo de la démo (3 min 18, vitesse réelle, application lancée en local sur un PC portable avec une RTX 3050 de 4 Go) : [docs/demo/demo_maintidoc.mp4](docs/demo/demo_maintidoc.mp4). On y voit la connexion, une question sur un manuel, l'agent (historique, brouillon de ticket, approbation, accès refusé) et la recherche de figures.
+[![Démo de MaintiDoc](docs/demo/demo_maintidoc.gif)](docs/demo/demo_maintidoc.mp4)
+
+Aperçu accéléré 6 fois ci-dessus. Vidéo complète à vitesse réelle (3 min 18, application lancée en local sur un PC portable avec une RTX 3050 de 4 Go) : [docs/demo/demo_maintidoc.mp4](docs/demo/demo_maintidoc.mp4). On y voit la connexion, une question sur un manuel, l'agent (historique, brouillon de ticket, approbation, accès refusé) et la recherche de figures.
 
 | | |
 |---|---|
